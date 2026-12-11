@@ -1,0 +1,762 @@
+<?php
+/**
+ * CMS, Visual Homepage Builder, Auth/Account, Wishlist, Media Library,
+ * Coupons, Shipping Rules, Settings, Roles/Users, and Activity Logs REST API.
+ */
+
+declare(strict_types=1);
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
+    public function register_routes(): void {
+        // Public storefront endpoints
+        register_rest_route($this->namespace, '/bootstrap', [
+            'methods'             => WP_REST_Server::READABLE,
+            'callback'            => [$this, 'get_bootstrap'],
+            'permission_callback' => '__return_true',
+        ]);
+        register_rest_route($this->namespace, '/blog', [
+            'methods'             => WP_REST_Server::READABLE,
+            'callback'            => [$this, 'list_blog'],
+            'permission_callback' => '__return_true',
+        ]);
+        register_rest_route($this->namespace, '/blog/(?P<slug>[a-zA-Z0-9\-_]+)', [
+            'methods'             => WP_REST_Server::READABLE,
+            'callback'            => [$this, 'get_blog_post'],
+            'permission_callback' => '__return_true',
+        ]);
+        register_rest_route($this->namespace, '/cms/faqs', [
+            'methods'             => WP_REST_Server::READABLE,
+            'callback'            => fn() => $this->list_public_cms('faq'),
+            'permission_callback' => '__return_true',
+        ]);
+        register_rest_route($this->namespace, '/cms/testimonials', [
+            'methods'             => WP_REST_Server::READABLE,
+            'callback'            => fn() => $this->list_public_cms('testimonial'),
+            'permission_callback' => '__return_true',
+        ]);
+        register_rest_route($this->namespace, '/cms/pages/(?P<slug>[a-zA-Z0-9\-_]+)', [
+            'methods'             => WP_REST_Server::READABLE,
+            'callback'            => [$this, 'get_policy_page'],
+            'permission_callback' => '__return_true',
+        ]);
+        register_rest_route($this->namespace, '/contact', [
+            'methods'             => WP_REST_Server::CREATABLE,
+            'callback'            => [$this, 'submit_contact'],
+            'permission_callback' => '__return_true',
+        ]);
+        register_rest_route($this->namespace, '/newsletter', [
+            'methods'             => WP_REST_Server::CREATABLE,
+            'callback'            => [$this, 'subscribe_newsletter'],
+            'permission_callback' => '__return_true',
+        ]);
+
+        // Auth & Account
+        register_rest_route($this->namespace, '/auth/register', [
+            'methods'             => WP_REST_Server::CREATABLE,
+            'callback'            => [$this, 'register_user'],
+            'permission_callback' => '__return_true',
+        ]);
+        register_rest_route($this->namespace, '/auth/login', [
+            'methods'             => WP_REST_Server::CREATABLE,
+            'callback'            => [$this, 'login_user'],
+            'permission_callback' => '__return_true',
+        ]);
+        register_rest_route($this->namespace, '/auth/logout', [
+            'methods'             => WP_REST_Server::CREATABLE,
+            'callback'            => [$this, 'logout_user'],
+            'permission_callback' => '__return_true',
+        ]);
+        register_rest_route($this->namespace, '/auth/me', [
+            'methods'             => WP_REST_Server::READABLE,
+            'callback'            => [$this, 'get_me'],
+            'permission_callback' => fn() => $this->require_logged_in(),
+        ]);
+        register_rest_route($this->namespace, '/account/profile', [
+            'methods'             => WP_REST_Server::EDITABLE,
+            'callback'            => [$this, 'update_profile'],
+            'permission_callback' => fn() => $this->require_logged_in(),
+        ]);
+
+        // Wishlist
+        register_rest_route($this->namespace, '/wishlist', [
+            [
+                'methods'             => WP_REST_Server::READABLE,
+                'callback'            => [$this, 'get_wishlist'],
+                'permission_callback' => fn() => $this->require_logged_in(),
+            ],
+            [
+                'methods'             => WP_REST_Server::CREATABLE,
+                'callback'            => [$this, 'toggle_wishlist'],
+                'permission_callback' => fn() => $this->require_logged_in(),
+            ],
+        ]);
+
+        // Admin Analytics
+        register_rest_route($this->namespace, '/admin/analytics', [
+            'methods'             => WP_REST_Server::READABLE,
+            'callback'            => [$this, 'admin_analytics'],
+            'permission_callback' => fn() => $this->require_capability('ayuntra_access_admin'),
+        ]);
+
+        // Admin Visual Homepage Builder
+        register_rest_route($this->namespace, '/admin/homepage-sections', [
+            [
+                'methods'             => WP_REST_Server::READABLE,
+                'callback'            => [$this, 'admin_list_sections'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_cms'),
+            ],
+            [
+                'methods'             => WP_REST_Server::CREATABLE,
+                'callback'            => [$this, 'admin_create_section'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_cms'),
+            ],
+        ]);
+        register_rest_route($this->namespace, '/admin/homepage-sections/(?P<id>\d+)', [
+            [
+                'methods'             => WP_REST_Server::EDITABLE,
+                'callback'            => [$this, 'admin_update_section'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_cms'),
+            ],
+            [
+                'methods'             => WP_REST_Server::DELETABLE,
+                'callback'            => [$this, 'admin_delete_section'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_cms'),
+            ],
+        ]);
+        register_rest_route($this->namespace, '/admin/homepage-sections/reorder', [
+            'methods'             => WP_REST_Server::CREATABLE,
+            'callback'            => [$this, 'admin_reorder_sections'],
+            'permission_callback' => fn() => $this->require_capability('ayuntra_manage_cms'),
+        ]);
+        register_rest_route($this->namespace, '/admin/homepage-sections/publish', [
+            'methods'             => WP_REST_Server::CREATABLE,
+            'callback'            => [$this, 'admin_publish_homepage'],
+            'permission_callback' => fn() => $this->require_capability('ayuntra_publish_homepage'),
+        ]);
+
+        // Generic Admin CMS items (banner, testimonial, faq, nav_item, page_content)
+        register_rest_route($this->namespace, '/admin/cms/(?P<type>banner|testimonial|faq|nav_item|page_content)', [
+            [
+                'methods'             => WP_REST_Server::READABLE,
+                'callback'            => [$this, 'admin_list_cms'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_cms'),
+            ],
+            [
+                'methods'             => WP_REST_Server::CREATABLE,
+                'callback'            => [$this, 'admin_create_cms'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_cms'),
+            ],
+        ]);
+        register_rest_route($this->namespace, '/admin/cms/(?P<type>banner|testimonial|faq|nav_item|page_content)/(?P<id>\d+)', [
+            [
+                'methods'             => WP_REST_Server::EDITABLE,
+                'callback'            => [$this, 'admin_update_cms'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_cms'),
+            ],
+            [
+                'methods'             => WP_REST_Server::DELETABLE,
+                'callback'            => [$this, 'admin_delete_cms'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_cms'),
+            ],
+        ]);
+        register_rest_route($this->namespace, '/admin/cms/(?P<type>banner|testimonial|faq|nav_item|page_content)/(?P<id>\d+)/restore', [
+            'methods'             => WP_REST_Server::CREATABLE,
+            'callback'            => [$this, 'admin_restore_cms'],
+            'permission_callback' => fn() => $this->require_capability('ayuntra_manage_cms'),
+        ]);
+
+        // Shipping Rules, Coupons, Media, Settings, Users, Logs
+        register_rest_route($this->namespace, '/admin/shipping-rules', [
+            [
+                'methods'             => WP_REST_Server::READABLE,
+                'callback'            => [$this, 'admin_list_shipping'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_shipping'),
+            ],
+            [
+                'methods'             => WP_REST_Server::CREATABLE,
+                'callback'            => [$this, 'admin_create_shipping'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_shipping'),
+            ],
+        ]);
+        register_rest_route($this->namespace, '/admin/media/upload', [
+            'methods'             => WP_REST_Server::CREATABLE,
+            'callback'            => [$this, 'admin_upload_media'],
+            'permission_callback' => fn() => $this->require_capability('ayuntra_manage_media'),
+        ]);
+        register_rest_route($this->namespace, '/admin/media/(?P<id>\d+)', [
+            'methods'             => WP_REST_Server::DELETABLE,
+            'callback'            => [$this, 'admin_delete_media'],
+            'permission_callback' => fn() => $this->require_capability('ayuntra_manage_media'),
+        ]);
+        register_rest_route($this->namespace, '/admin/settings', [
+            [
+                'methods'             => WP_REST_Server::READABLE,
+                'callback'            => [$this, 'admin_get_settings'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_settings'),
+            ],
+            [
+                'methods'             => WP_REST_Server::EDITABLE,
+                'callback'            => [$this, 'admin_update_settings'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_settings'),
+            ],
+        ]);
+        register_rest_route($this->namespace, '/admin/users', [
+            [
+                'methods'             => WP_REST_Server::READABLE,
+                'callback'            => [$this, 'admin_list_users'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_users'),
+            ],
+            [
+                'methods'             => WP_REST_Server::CREATABLE,
+                'callback'            => [$this, 'admin_create_user'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_users'),
+            ],
+        ]);
+        register_rest_route($this->namespace, '/admin/activity-logs', [
+            'methods'             => WP_REST_Server::READABLE,
+            'callback'            => [$this, 'admin_activity_logs'],
+            'permission_callback' => fn() => $this->require_capability('ayuntra_view_logs'),
+        ]);
+    }
+
+    public function get_bootstrap(): WP_REST_Response {
+        global $wpdb;
+        $settings = (array) get_option('ayuntra_store_settings', []);
+        unset($settings['razorpay_key_secret']);
+
+        $sections = $wpdb->get_results(
+            "SELECT * FROM {$wpdb->prefix}ayuntra_homepage_sections WHERE is_enabled = 1 AND deleted_at IS NULL AND published_snapshot_json IS NOT NULL ORDER BY sort_order ASC",
+            ARRAY_A
+        );
+
+        foreach ($sections as &$sec) {
+            $sec['content'] = json_decode((string) $sec['published_snapshot_json'], true) ?: [];
+            $sec['responsive'] = json_decode((string) $sec['responsive_json'], true) ?: [];
+            unset($sec['published_snapshot_json'], $sec['content_json'], $sec['responsive_json']);
+        }
+
+        $nav = $wpdb->get_results(
+            "SELECT id, title, subtitle, meta_json FROM {$wpdb->prefix}ayuntra_cms_items WHERE item_type = 'nav_item' AND is_active = 1 AND deleted_at IS NULL ORDER BY sort_order ASC",
+            ARRAY_A
+        );
+
+        return $this->ok([
+            'settings'  => $settings,
+            'sections'  => $sections,
+            'nav_items' => $nav ?: [],
+        ]);
+    }
+
+    public function list_blog(WP_REST_Request $request): WP_REST_Response {
+        $pg = $this->get_pagination_params($request);
+        $q = new WP_Query([
+            'post_type'      => 'post',
+            'post_status'    => 'publish',
+            'posts_per_page' => $pg['per_page'],
+            'paged'          => $pg['page'],
+            's'              => $pg['search'],
+        ]);
+        $posts = array_map(fn($p) => [
+            'id'           => $p->ID,
+            'slug'         => $p->post_name,
+            'title'        => $p->post_title,
+            'excerpt'      => get_the_excerpt($p),
+            'image_url'    => get_the_post_thumbnail_url($p->ID, 'large') ?: '',
+            'published_at' => get_the_date('c', $p),
+        ], $q->posts);
+
+        return $this->ok($posts, [
+            'page'        => $pg['page'],
+            'per_page'    => $pg['per_page'],
+            'total'       => (int) $q->found_posts,
+            'total_pages' => (int) $q->max_num_pages,
+        ]);
+    }
+
+    public function get_blog_post(WP_REST_Request $request): WP_REST_Response {
+        $slug = sanitize_title((string) $request->get_param('slug'));
+        $post = get_page_by_path($slug, OBJECT, 'post');
+        if (!$post || $post->post_status !== 'publish') {
+            return $this->fail('post_not_found', 'Article not found.', 404);
+        }
+        return $this->ok([
+            'id'           => $post->ID,
+            'slug'         => $post->post_name,
+            'title'        => $post->post_title,
+            'content'      => apply_filters('the_content', $post->post_content),
+            'image_url'    => get_the_post_thumbnail_url($post->ID, 'full') ?: '',
+            'published_at' => get_the_date('c', $post),
+        ]);
+    }
+
+    public function list_public_cms(string $type): WP_REST_Response {
+        global $wpdb;
+        $rows = $wpdb->get_results(
+            $wpdb->prepare("SELECT * FROM {$wpdb->prefix}ayuntra_cms_items WHERE item_type = %s AND is_active = 1 AND deleted_at IS NULL ORDER BY sort_order ASC", $type),
+            ARRAY_A
+        );
+        return $this->ok($rows ?: []);
+    }
+
+    public function get_policy_page(WP_REST_Request $request): WP_REST_Response {
+        global $wpdb;
+        $slug = sanitize_title((string) $request->get_param('slug'));
+        $row = $wpdb->get_row(
+            $wpdb->prepare("SELECT * FROM {$wpdb->prefix}ayuntra_cms_items WHERE item_type = 'page_content' AND slug = %s AND deleted_at IS NULL LIMIT 1", $slug),
+            ARRAY_A
+        );
+        if (!$row) {
+            return $this->fail('page_not_found', 'Page content not found.', 404);
+        }
+        return $this->ok($row);
+    }
+
+    public function submit_contact(WP_REST_Request $request): WP_REST_Response {
+        if (!Ayuntra_Security::check_rate_limit('contact_form', 5, 300)) {
+            return $this->fail('rate_limited', 'Please wait before sending another inquiry.', 429);
+        }
+        $body = Ayuntra_Security::sanitize_recursive((array) $request->get_json_params());
+        if (empty($body['email']) || empty($body['message'])) {
+            return $this->fail('validation_error', 'Email and message are required.', 422);
+        }
+        wp_mail(
+            get_option('admin_email'),
+            '[Ayuntra Contact] ' . ($body['subject'] ?? 'Customer Inquiry'),
+            "From: {$body['name']} ({$body['email']})\n\n{$body['message']}"
+        );
+        return $this->ok(['submitted' => true]);
+    }
+
+    public function subscribe_newsletter(WP_REST_Request $request): WP_REST_Response {
+        if (!Ayuntra_Security::check_rate_limit('newsletter', 10, 300)) {
+            return $this->fail('rate_limited', 'Too many requests.', 429);
+        }
+        $body = (array) $request->get_json_params();
+        $email = sanitize_email((string) ($body['email'] ?? ''));
+        if (!is_email($email)) {
+            return $this->fail('invalid_email', 'Please provide a valid email address.', 422);
+        }
+        $list = (array) get_option('ayuntra_newsletter_subscribers', []);
+        if (!in_array($email, $list, true)) {
+            $list[] = $email;
+            update_option('ayuntra_newsletter_subscribers', $list);
+        }
+        return $this->ok(['subscribed' => true, 'email' => $email]);
+    }
+
+    public function register_user(WP_REST_Request $request): WP_REST_Response {
+        if (!Ayuntra_Security::check_rate_limit('register', 5, 300)) {
+            return $this->fail('rate_limited', 'Too many registration attempts.', 429);
+        }
+        $body = (array) $request->get_json_params();
+        $email = sanitize_email((string) ($body['email'] ?? ''));
+        $pass  = (string) ($body['password'] ?? '');
+        $name  = sanitize_text_field((string) ($body['name'] ?? ''));
+
+        if (!is_email($email) || strlen($pass) < 8) {
+            return $this->fail('validation_error', 'Valid email and password (min 8 chars) required.', 422);
+        }
+        if (email_exists($email)) {
+            return $this->fail('email_exists', 'An account with this email already exists.', 409);
+        }
+
+        $user_id = wp_create_user($email, $pass, $email);
+        if (is_wp_error($user_id)) {
+            return $this->fail('registration_failed', $user_id->get_error_message(), 400);
+        }
+        wp_update_user(['ID' => $user_id, 'display_name' => $name ?: $email, 'role' => 'customer']);
+        wp_set_auth_cookie($user_id, true);
+
+        return $this->ok($this->serialize_user(get_userdata($user_id)), [], 201);
+    }
+
+    public function login_user(WP_REST_Request $request): WP_REST_Response {
+        if (!Ayuntra_Security::check_rate_limit('login', 10, 300)) {
+            return $this->fail('rate_limited', 'Too many login attempts. Try again in 5 minutes.', 429);
+        }
+        $body = (array) $request->get_json_params();
+        $user = wp_signon([
+            'user_login'    => sanitize_text_field((string) ($body['email'] ?? '')),
+            'user_password' => (string) ($body['password'] ?? ''),
+            'remember'      => true,
+        ], is_ssl());
+
+        if (is_wp_error($user)) {
+            return $this->fail('invalid_credentials', 'Invalid email or password.', 401);
+        }
+
+        return $this->ok([
+            'user'  => $this->serialize_user($user),
+            'nonce' => wp_create_nonce('wp_rest'),
+        ]);
+    }
+
+    public function logout_user(): WP_REST_Response {
+        wp_logout();
+        return $this->ok(['logged_out' => true]);
+    }
+
+    public function get_me(): WP_REST_Response {
+        return $this->ok($this->serialize_user(wp_get_current_user()));
+    }
+
+    public function update_profile(WP_REST_Request $request): WP_REST_Response {
+        $body = Ayuntra_Security::sanitize_recursive((array) $request->get_json_params());
+        $uid  = get_current_user_id();
+        if (!empty($body['name'])) {
+            wp_update_user(['ID' => $uid, 'display_name' => $body['name']]);
+        }
+        if (!empty($body['phone'])) {
+            update_user_meta($uid, 'billing_phone', $body['phone']);
+        }
+        return $this->ok($this->serialize_user(get_userdata($uid)));
+    }
+
+    public function get_wishlist(): WP_REST_Response {
+        global $wpdb;
+        $ids = $wpdb->get_col($wpdb->prepare(
+            "SELECT product_id FROM {$wpdb->prefix}ayuntra_wishlist WHERE user_id = %d ORDER BY id DESC",
+            get_current_user_id()
+        ));
+        return $this->ok(array_map('intval', $ids ?: []));
+    }
+
+    public function toggle_wishlist(WP_REST_Request $request): WP_REST_Response {
+        global $wpdb;
+        $body = (array) $request->get_json_params();
+        $pid  = (int) ($body['product_id'] ?? 0);
+        $uid  = get_current_user_id();
+        $table = "{$wpdb->prefix}ayuntra_wishlist";
+
+        $exists = $wpdb->get_var($wpdb->prepare("SELECT id FROM {$table} WHERE user_id = %d AND product_id = %d", $uid, $pid));
+        if ($exists) {
+            $wpdb->delete($table, ['id' => $exists]);
+            return $this->ok(['product_id' => $pid, 'wishlisted' => false]);
+        }
+        $wpdb->insert($table, ['user_id' => $uid, 'product_id' => $pid, 'created_at' => current_time('mysql')]);
+        return $this->ok(['product_id' => $pid, 'wishlisted' => true]);
+    }
+
+    public function admin_analytics(): WP_REST_Response {
+        global $wpdb;
+        $logs = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}ayuntra_activity_logs ORDER BY id DESC LIMIT 10", ARRAY_A);
+        return $this->ok([
+            'recent_logs' => $logs ?: [],
+            'timestamp'   => current_time('c'),
+        ]);
+    }
+
+    public function admin_list_sections(): WP_REST_Response {
+        global $wpdb;
+        $rows = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}ayuntra_homepage_sections WHERE deleted_at IS NULL ORDER BY sort_order ASC", ARRAY_A);
+        foreach ($rows as &$r) {
+            $r['content'] = json_decode((string) $r['content_json'], true) ?: [];
+            $r['responsive'] = json_decode((string) $r['responsive_json'], true) ?: [];
+        }
+        return $this->ok($rows);
+    }
+
+    public function admin_create_section(WP_REST_Request $request): WP_REST_Response {
+        global $wpdb;
+        $body = (array) $request->get_json_params();
+        $now = current_time('mysql');
+        $wpdb->insert("{$wpdb->prefix}ayuntra_homepage_sections", [
+            'section_key'     => sanitize_key((string) ($body['section_key'] ?? 'custom_banner')),
+            'title'           => sanitize_text_field((string) ($body['title'] ?? 'New Section')),
+            'sort_order'      => (int) ($body['sort_order'] ?? 99),
+            'status'          => 'draft',
+            'is_enabled'      => (int) ($body['is_enabled'] ?? 1),
+            'content_json'    => wp_json_encode(Ayuntra_Security::sanitize_recursive((array) ($body['content'] ?? []))),
+            'responsive_json' => wp_json_encode(Ayuntra_Security::sanitize_recursive((array) ($body['responsive'] ?? []))),
+            'created_at'      => $now,
+            'updated_at'      => $now,
+        ]);
+        $id = (int) $wpdb->insert_id;
+        Ayuntra_Security::log_activity('create', 'homepage_section', (string) $id, 'Created homepage section');
+        return $this->ok(['id' => $id], [], 201);
+    }
+
+    public function admin_update_section(WP_REST_Request $request): WP_REST_Response {
+        global $wpdb;
+        $id = (int) $request->get_param('id');
+        $body = (array) $request->get_json_params();
+        $data = ['updated_at' => current_time('mysql'), 'status' => 'draft'];
+        if (isset($body['title'])) {
+            $data['title'] = sanitize_text_field((string) $body['title']);
+        }
+        if (isset($body['is_enabled'])) {
+            $data['is_enabled'] = (int) (bool) $body['is_enabled'];
+        }
+        if (isset($body['content'])) {
+            $data['content_json'] = wp_json_encode(Ayuntra_Security::sanitize_recursive((array) $body['content']));
+        }
+        if (isset($body['responsive'])) {
+            $data['responsive_json'] = wp_json_encode(Ayuntra_Security::sanitize_recursive((array) $body['responsive']));
+        }
+        $wpdb->update("{$wpdb->prefix}ayuntra_homepage_sections", $data, ['id' => $id]);
+        Ayuntra_Security::log_activity('update', 'homepage_section', (string) $id, "Updated homepage section #{$id}");
+        return $this->ok(['id' => $id, 'updated' => true]);
+    }
+
+    public function admin_delete_section(WP_REST_Request $request): WP_REST_Response {
+        global $wpdb;
+        $id = (int) $request->get_param('id');
+        $wpdb->update("{$wpdb->prefix}ayuntra_homepage_sections", ['deleted_at' => current_time('mysql')], ['id' => $id]);
+        Ayuntra_Security::log_activity('soft_delete', 'homepage_section', (string) $id, "Soft-deleted section #{$id}");
+        return $this->ok(['id' => $id, 'deleted' => true]);
+    }
+
+    public function admin_reorder_sections(WP_REST_Request $request): WP_REST_Response {
+        global $wpdb;
+        $body = (array) $request->get_json_params();
+        $ordered_ids = array_map('intval', (array) ($body['ordered_ids'] ?? []));
+        foreach ($ordered_ids as $index => $sec_id) {
+            $wpdb->update("{$wpdb->prefix}ayuntra_homepage_sections", ['sort_order' => $index + 1], ['id' => $sec_id]);
+        }
+        Ayuntra_Security::log_activity('update', 'homepage_section', 'order', 'Reordered homepage sections');
+        return $this->ok(['reordered' => true]);
+    }
+
+    public function admin_publish_homepage(): WP_REST_Response {
+        global $wpdb;
+        $table = "{$wpdb->prefix}ayuntra_homepage_sections";
+        $wpdb->query("UPDATE {$table} SET published_snapshot_json = content_json, status = 'published', updated_at = '" . esc_sql(current_time('mysql')) . "' WHERE deleted_at IS NULL");
+        Ayuntra_Security::log_activity('publish', 'homepage', 'all', 'Published homepage layout to live storefront');
+        return $this->ok(['published' => true, 'published_at' => current_time('c')]);
+    }
+
+    public function admin_list_cms(WP_REST_Request $request): WP_REST_Response {
+        global $wpdb;
+        $type = sanitize_key((string) $request->get_param('type'));
+        $include_deleted = (bool) $request->get_param('include_deleted');
+        $where = $include_deleted ? '' : 'AND deleted_at IS NULL';
+        $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM {$wpdb->prefix}ayuntra_cms_items WHERE item_type = %s {$where} ORDER BY sort_order ASC, id DESC", $type), ARRAY_A);
+        return $this->ok($rows ?: []);
+    }
+
+    public function admin_create_cms(WP_REST_Request $request): WP_REST_Response {
+        global $wpdb;
+        $type = sanitize_key((string) $request->get_param('type'));
+        $body = (array) $request->get_json_params();
+        $now = current_time('mysql');
+        $wpdb->insert("{$wpdb->prefix}ayuntra_cms_items", [
+            'item_type'  => $type,
+            'slug'       => sanitize_title((string) ($body['slug'] ?? $body['title'] ?? '')),
+            'title'      => sanitize_text_field((string) ($body['title'] ?? '')),
+            'subtitle'   => sanitize_text_field((string) ($body['subtitle'] ?? '')),
+            'body'       => Ayuntra_Security::sanitize_rich_html((string) ($body['body'] ?? '')),
+            'media_url'  => esc_url_raw((string) ($body['media_url'] ?? '')),
+            'meta_json'  => wp_json_encode(Ayuntra_Security::sanitize_recursive((array) ($body['meta'] ?? []))),
+            'sort_order' => (int) ($body['sort_order'] ?? 0),
+            'is_active'  => (int) ($body['is_active'] ?? 1),
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $id = (int) $wpdb->insert_id;
+        Ayuntra_Security::log_activity('create', $type, (string) $id, "Created {$type} #{$id}");
+        return $this->ok(['id' => $id], [], 201);
+    }
+
+    public function admin_update_cms(WP_REST_Request $request): WP_REST_Response {
+        global $wpdb;
+        $id = (int) $request->get_param('id');
+        $type = sanitize_key((string) $request->get_param('type'));
+        $body = (array) $request->get_json_params();
+        $wpdb->update("{$wpdb->prefix}ayuntra_cms_items", [
+            'title'      => sanitize_text_field((string) ($body['title'] ?? '')),
+            'subtitle'   => sanitize_text_field((string) ($body['subtitle'] ?? '')),
+            'body'       => Ayuntra_Security::sanitize_rich_html((string) ($body['body'] ?? '')),
+            'media_url'  => esc_url_raw((string) ($body['media_url'] ?? '')),
+            'meta_json'  => wp_json_encode(Ayuntra_Security::sanitize_recursive((array) ($body['meta'] ?? []))),
+            'is_active'  => (int) ($body['is_active'] ?? 1),
+            'updated_at' => current_time('mysql'),
+        ], ['id' => $id, 'item_type' => $type]);
+        Ayuntra_Security::log_activity('update', $type, (string) $id, "Updated {$type} #{$id}");
+        return $this->ok(['id' => $id, 'updated' => true]);
+    }
+
+    public function admin_delete_cms(WP_REST_Request $request): WP_REST_Response {
+        global $wpdb;
+        $id = (int) $request->get_param('id');
+        $type = sanitize_key((string) $request->get_param('type'));
+        $wpdb->update("{$wpdb->prefix}ayuntra_cms_items", ['deleted_at' => current_time('mysql')], ['id' => $id, 'item_type' => $type]);
+        Ayuntra_Security::log_activity('soft_delete', $type, (string) $id, "Soft-deleted {$type} #{$id}");
+        return $this->ok(['id' => $id, 'deleted' => true]);
+    }
+
+    public function admin_restore_cms(WP_REST_Request $request): WP_REST_Response {
+        global $wpdb;
+        $id = (int) $request->get_param('id');
+        $type = sanitize_key((string) $request->get_param('type'));
+        $wpdb->update("{$wpdb->prefix}ayuntra_cms_items", ['deleted_at' => null], ['id' => $id, 'item_type' => $type]);
+        Ayuntra_Security::log_activity('restore', $type, (string) $id, "Restored {$type} #{$id}");
+        return $this->ok(['id' => $id, 'restored' => true]);
+    }
+
+    public function admin_list_shipping(): WP_REST_Response {
+        global $wpdb;
+        return $this->ok($wpdb->get_results("SELECT * FROM {$wpdb->prefix}ayuntra_shipping_rules WHERE deleted_at IS NULL ORDER BY id ASC", ARRAY_A) ?: []);
+    }
+
+    public function admin_create_shipping(WP_REST_Request $request): WP_REST_Response {
+        global $wpdb;
+        $body = Ayuntra_Security::sanitize_recursive((array) $request->get_json_params());
+        $now = current_time('mysql');
+        $wpdb->insert("{$wpdb->prefix}ayuntra_shipping_rules", [
+            'name'                    => $body['name'] ?? 'Shipping Rule',
+            'country_code'            => 'IN',
+            'state_codes'             => $body['state_codes'] ?? '*',
+            'flat_rate'               => (float) ($body['flat_rate'] ?? 0),
+            'free_shipping_threshold' => isset($body['free_shipping_threshold']) ? (float) $body['free_shipping_threshold'] : null,
+            'cod_available'           => (int) ($body['cod_available'] ?? 1),
+            'cod_fee'                 => (float) ($body['cod_fee'] ?? 0),
+            'estimated_days'          => $body['estimated_days'] ?? '2-4 business days',
+            'is_active'               => 1,
+            'created_at'              => $now,
+            'updated_at'              => $now,
+        ]);
+        return $this->ok(['id' => (int) $wpdb->insert_id], [], 201);
+    }
+
+    public function admin_upload_media(WP_REST_Request $request): WP_REST_Response {
+        $files = $request->get_file_params();
+        $file  = $files['file'] ?? null;
+        if (!is_array($file)) {
+            return $this->fail('missing_file', 'No file uploaded.', 422);
+        }
+        $check = Ayuntra_Security::validate_image_upload($file);
+        if (!$check['valid']) {
+            return $this->fail('invalid_upload', $check['message'], 422);
+        }
+
+        require_once ABSPATH . 'wp-admin/includes/file.php';
+        require_once ABSPATH . 'wp-admin/includes/media.php';
+        require_once ABSPATH . 'wp-admin/includes/image.php';
+
+        $attach_id = media_handle_sideload($file, 0);
+        if (is_wp_error($attach_id)) {
+            return $this->fail('upload_failed', $attach_id->get_error_message(), 500);
+        }
+
+        $url = wp_get_attachment_url($attach_id);
+        global $wpdb;
+        $wpdb->insert("{$wpdb->prefix}ayuntra_media_assets", [
+            'wp_attachment_id' => $attach_id,
+            'file_name'        => sanitize_file_name((string) $file['name']),
+            'url'              => $url,
+            'mime_type'        => $check['mime'],
+            'file_size'        => (int) $file['size'],
+            'uploaded_by'      => get_current_user_id(),
+            'created_at'       => current_time('mysql'),
+        ]);
+        Ayuntra_Security::log_activity('create', 'media', (string) $wpdb->insert_id, "Uploaded media {$file['name']}");
+        return $this->ok(['id' => (int) $wpdb->insert_id, 'url' => $url], [], 201);
+    }
+
+    public function admin_delete_media(WP_REST_Request $request): WP_REST_Response {
+        global $wpdb;
+        $id = (int) $request->get_param('id');
+        $asset = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$wpdb->prefix}ayuntra_media_assets WHERE id = %d", $id), ARRAY_A);
+        if (!$asset) {
+            return $this->fail('not_found', 'Media asset not found.', 404);
+        }
+        $in_sections = (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM {$wpdb->prefix}ayuntra_homepage_sections WHERE deleted_at IS NULL AND content_json LIKE %s",
+            '%' . $wpdb->esc_like($asset['url']) . '%'
+        ));
+        if ($in_sections > 0) {
+            return $this->fail('dependency_conflict', 'Media asset is currently referenced by a homepage section.', 409);
+        }
+        if ($asset['wp_attachment_id']) {
+            wp_delete_attachment((int) $asset['wp_attachment_id'], true);
+        }
+        $wpdb->delete("{$wpdb->prefix}ayuntra_media_assets", ['id' => $id]);
+        Ayuntra_Security::log_activity('hard_delete', 'media', (string) $id, "Deleted media #{$id}");
+        return $this->ok(['id' => $id, 'deleted' => true]);
+    }
+
+    public function admin_get_settings(): WP_REST_Response {
+        $settings = (array) get_option('ayuntra_store_settings', []);
+        $secrets  = (array) get_option('ayuntra_razorpay_secrets', []);
+        $settings['razorpay_key_secret_configured'] = !empty($secrets['key_secret']);
+        $settings['razorpay_webhook_secret_configured'] = !empty($secrets['webhook_secret']);
+        return $this->ok($settings);
+    }
+
+    public function admin_update_settings(WP_REST_Request $request): WP_REST_Response {
+        $body = (array) $request->get_json_params();
+        $settings = (array) get_option('ayuntra_store_settings', []);
+        $secrets  = (array) get_option('ayuntra_razorpay_secrets', []);
+
+        foreach (['brand_name', 'tagline', 'announcement_text', 'support_email', 'support_phone', 'razorpay_key_id', 'seo_default_title', 'seo_default_description'] as $key) {
+            if (isset($body[$key])) {
+                $settings[$key] = sanitize_text_field((string) $body[$key]);
+            }
+        }
+        if (isset($body['gst_default_percent'])) {
+            $settings['gst_default_percent'] = (float) $body['gst_default_percent'];
+        }
+        if (!empty($body['razorpay_key_secret'])) {
+            $secrets['key_secret'] = sanitize_text_field((string) $body['razorpay_key_secret']);
+        }
+        if (!empty($body['razorpay_webhook_secret'])) {
+            $secrets['webhook_secret'] = sanitize_text_field((string) $body['razorpay_webhook_secret']);
+        }
+
+        update_option('ayuntra_store_settings', $settings);
+        update_option('ayuntra_razorpay_secrets', $secrets);
+        Ayuntra_Security::log_activity('update', 'settings', 'store', 'Updated website & payment settings');
+        return $this->admin_get_settings();
+    }
+
+    public function admin_list_users(): WP_REST_Response {
+        $users = get_users(['number' => 100]);
+        return $this->ok(array_map([$this, 'serialize_user'], $users));
+    }
+
+    public function admin_create_user(WP_REST_Request $request): WP_REST_Response {
+        $body  = (array) $request->get_json_params();
+        $email = sanitize_email((string) ($body['email'] ?? ''));
+        $role  = sanitize_key((string) ($body['role'] ?? 'ayuntra_customer_support'));
+        $pass  = (string) ($body['password'] ?? wp_generate_password(16));
+
+        $allowed_roles = array_keys(Ayuntra_Roles::get_role_matrix());
+        if (!in_array($role, $allowed_roles, true)) {
+            return $this->fail('invalid_role', 'Unsupported admin role.', 422);
+        }
+
+        $uid = wp_create_user($email, $pass, $email);
+        if (is_wp_error($uid)) {
+            return $this->fail('user_create_failed', $uid->get_error_message(), 400);
+        }
+        wp_update_user(['ID' => $uid, 'display_name' => sanitize_text_field((string) ($body['name'] ?? $email)), 'role' => $role]);
+        Ayuntra_Security::log_activity('create', 'admin_user', (string) $uid, "Provisioned {$role} user {$email}");
+        return $this->ok($this->serialize_user(get_userdata($uid)), [], 201);
+    }
+
+    public function admin_activity_logs(WP_REST_Request $request): WP_REST_Response {
+        global $wpdb;
+        $pg = $this->get_pagination_params($request);
+        $offset = ($pg['page'] - 1) * $pg['per_page'];
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT * FROM {$wpdb->prefix}ayuntra_activity_logs ORDER BY id DESC LIMIT %d OFFSET %d",
+            $pg['per_page'],
+            $offset
+        ), ARRAY_A);
+        return $this->ok($rows ?: []);
+    }
+
+    private function serialize_user(WP_User $user): array {
+        return [
+            'id'           => $user->ID,
+            'name'         => $user->display_name,
+            'email'        => $user->user_email,
+            'role'         => Ayuntra_Roles::get_primary_role_slug($user),
+            'capabilities' => Ayuntra_Roles::get_user_ayuntra_caps($user->ID),
+        ];
+    }
+}
