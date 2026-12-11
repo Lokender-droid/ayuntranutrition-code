@@ -1,0 +1,30 @@
+# Dependencies & build artifacts
+node_modules/
+frontend/node_modules/
+dev-api/node_modules/
+frontend/dist/
+deploy/dist/
+*.zip
+*.log
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local dev SQLite DB
+dev-api/*.db
+dev-api/*.sqlite*
+
+# Playwright & QA output
+playwright-report/
+test-results/
+qa-screenshots/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
