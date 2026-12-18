@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 640" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="800" y2="640" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#143228"/>
+      <stop offset="100%" stop-color="#0A1914"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="48%" r="48%">
+      <stop offset="0%" stop-color="#C9933B" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#C9933B" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="amberBottle" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3E2A14"/>
+      <stop offset="50%" stop-color="#22170B"/>
+      <stop offset="100%" stop-color="#120C06"/>
+    </linearGradient>
+    <linearGradient id="goldCap" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#B07A28"/>
+      <stop offset="50%" stop-color="#E5BA68"/>
+      <stop offset="100%" stop-color="#9A6820"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="640" rx="32" fill="url(#bg)"/>
+  <circle cx="430" cy="310" r="280" fill="url(#glow)"/>
+  <circle cx="430" cy="320" r="220" stroke="#C9933B" stroke-opacity="0.22" stroke-dasharray="6 8"/>
+  <circle cx="430" cy="320" r="165" stroke="#FBF9F5" stroke-opacity="0.12"/>
+  <!-- Tall Amber Bottle -->
+  <rect x="295" y="138" width="136" height="44" rx="8" fill="url(#goldCap)"/>
+  <path d="M275 215C275 192 293 178 316 178H410C433 178 451 192 451 215V500C451 518 437 532 419 532H307C289 532 275 518 275 500V215Z" fill="url(#amberBottle)" stroke="#C9933B" stroke-opacity="0.4" stroke-width="2"/>
+  <rect x="285" y="256" width="156" height="210" rx="8" fill="#FBF9F5"/>
+  <rect x="285" y="256" width="156" height="12" fill="#C9933B"/>
+  <text x="363" y="302" text-anchor="middle" fill="#0F241D" font-family="Georgia, serif" font-size="22" font-weight="700">AYUNTRA</text>
+  <text x="363" y="324" text-anchor="middle" fill="#4D5E57" font-family="sans-serif" font-size="9" letter-spacing="1.5">CLINICAL FORMULATION</text>
+  <line x1="315" y1="344" x2="411" y2="344" stroke="#E2DDD2"/>
+  <text x="363" y="376" text-anchor="middle" fill="#0F241D" font-family="Georgia, serif" font-size="16" font-weight="600">KSM-66 Gold</text>
+  <text x="363" y="398" text-anchor="middle" fill="#9F5B2A" font-family="sans-serif" font-size="9.5" font-weight="700">600MG • 5% WITHANOLIDES</text>
+  <rect x="318" y="422" width="90" height="24" rx="12" fill="#0F241D"/>
+  <text x="363" y="438" text-anchor="middle" fill="#FBF9F5" font-family="sans-serif" font-size="10" font-weight="600">NABL TESTED</text>
+  <!-- Secondary Jar -->
+  <rect x="468" y="320" width="128" height="28" rx="6" fill="url(#goldCap)"/>
+  <rect x="456" y="346" width="152" height="186" rx="18" fill="#17120E" stroke="#C9933B" stroke-opacity="0.45" stroke-width="2"/>
+  <rect x="466" y="388" width="132" height="106" rx="8" fill="#0F241D" stroke="#C9933B" stroke-opacity="0.5"/>
+  <text x="532" y="424" text-anchor="middle" fill="#E5BA68" font-family="Georgia, serif" font-size="16" font-weight="700">SHILAJIT</text>
+  <text x="532" y="446" text-anchor="middle" fill="#FBF9F5" font-family="sans-serif" font-size="10" letter-spacing="1.5">75%+ FULVIC ACID</text>
+  <text x="532" y="472" text-anchor="middle" fill="#99B5A9" font-family="sans-serif" font-size="10">16,000 FT HIMALAYAN</text>
+  <!-- Botanical leaf accent -->
+  <path d="M165 445C195 360 250 320 275 320C255 375 230 435 165 445Z" fill="#3B6E5C" fill-opacity="0.55"/>
+  <path d="M190 485C225 430 255 415 280 415C260 455 235 480 190 485Z" fill="#C9933B" fill-opacity="0.4"/>
+</svg>

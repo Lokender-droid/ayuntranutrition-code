@@ -1,0 +1,11 @@
+{
+  "name": "ayuntra-nutrition-platform",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "api:dev": "node dev-api/server.mjs",
+    "frontend:dev": "npm --prefix frontend run dev",
+    "frontend:build": "npm --prefix frontend run build",
+    "build:wp": "npm --prefix frontend run build:wp"
+  }
+}

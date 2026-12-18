@@ -1,0 +1,309 @@
+import React, { useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Edit2, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
+import { apiRequest, formatINR } from '../../lib/api';
+import { useCategories } from '../../hooks/useBootstrap';
+import { useToast } from '../../context/ToastContext';
+import { Modal } from '../../components/ui/Modal';
+import { Badge } from '../../components/ui/Badge';
+import type { Product } from '../../types/commerce';
+
+export const AdminProductsPage: React.FC = () => {
+  const qc = useQueryClient();
+  const { pushToast } = useToast();
+  const { data: categories = [] } = useCategories();
+
+  const [search, setSearch] = useState('');
+  const [showTrash, setShowTrash] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [editing, setEditing] = useState<Partial<Product> | null>(null);
+
+  const { data: products = [] } = useQuery({
+    queryKey: ['admin-products', showTrash],
+    queryFn: async () => (await apiRequest<Product[]>(`/admin/products?include_deleted=${showTrash}`)).data,
+  });
+
+  const filtered = useMemo(() => {
+    const q = search.toLowerCase();
+    return products.filter(
+      (p) =>
+        (showTrash ? Boolean(p.deleted_at) : !p.deleted_at) &&
+        (p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)),
+    );
+  }, [products, search, showTrash]);
+
+  const refresh = async () => {
+    await qc.invalidateQueries({ queryKey: ['admin-products'] });
+    await qc.invalidateQueries({ queryKey: ['shop-products'] });
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editing) return;
+    try {
+      if (editing.id) {
+        await apiRequest(`/admin/products/${editing.id}`, { method: 'PATCH', body: JSON.stringify(editing) });
+        pushToast('Product updated');
+      } else {
+        await apiRequest('/admin/products', { method: 'POST', body: JSON.stringify(editing) });
+        pushToast('Product created');
+      }
+      setEditing(null);
+      await refresh();
+    } catch (err: unknown) {
+      pushToast(err instanceof Error ? err.message : 'Save failed', 'error');
+    }
+  };
+
+  const softDelete = async (id: number) => {
+    if (!window.confirm('Move this product to trash?')) return;
+    await apiRequest(`/admin/products/${id}`, { method: 'DELETE' });
+    await refresh();
+    pushToast('Product moved to trash');
+  };
+
+  const restore = async (id: number) => {
+    await apiRequest(`/admin/products/${id}/restore`, { method: 'POST' });
+    await refresh();
+    pushToast('Product restored');
+  };
+
+  const bulkDelete = async () => {
+    if (!selectedIds.length || !window.confirm(`Delete ${selectedIds.length} selected products?`)) return;
+    await apiRequest('/admin/products/bulk-delete', { method: 'POST', body: JSON.stringify({ ids: selectedIds }) });
+    setSelectedIds([]);
+    await refresh();
+    pushToast('Selected products moved to trash');
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D]">Products & Inventory</h1>
+          <p className="text-xs sm:text-sm text-[#4D5E57]">Create, edit pricing/stock, manage SEO metadata, and restore soft-deleted items.</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setShowTrash((v) => !v)}
+            className={`min-h-[40px] rounded-full px-4 text-xs font-semibold border cursor-pointer ${
+              showTrash ? 'bg-[#0F241D] text-white border-[#0F241D]' : 'bg-white text-[#111D18] border-[#D4CBB8]'
+            }`}
+          >
+            {showTrash ? 'Viewing Trash' : 'View Trash'}
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              setEditing({
+                name: '',
+                sku: `AYU-${Date.now().toString().slice(-4)}`,
+                short_description: '',
+                regular_price: 999,
+                sale_price: 799,
+                stock_quantity: 50,
+                status: 'publish',
+                tax_rate_percent: 18,
+                images: ['/images/prod-ashwagandha.svg'],
+              })
+            }
+            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-full bg-[#0F241D] px-5 text-xs sm:text-sm font-bold text-white cursor-pointer"
+          >
+            <Plus className="h-4 w-4" /> Add Product
+          </button>
+        </div>
+      </div>
+
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-[#E2D8C4] bg-white p-4">
+        <div className="relative flex-1 max-w-sm">
+          <Search className="h-4 w-4 text-[#4D5E57] absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by name or SKU..."
+            className="w-full min-h-[40px] rounded-full border border-[#D4CBB8] pl-9 pr-3 text-sm"
+          />
+        </div>
+        {selectedIds.length > 0 && !showTrash && (
+          <button
+            type="button"
+            onClick={bulkDelete}
+            className="min-h-[38px] rounded-full bg-red-700 px-4 text-xs font-bold text-white cursor-pointer"
+          >
+            Delete Selected ({selectedIds.length})
+          </button>
+        )}
+      </div>
+
+      {/* Responsive Table */}
+      <div className="rounded-2xl border border-[#E2D8C4] bg-white overflow-x-auto">
+        <table className="w-full text-left text-sm min-w-[680px]">
+          <thead className="bg-[#FBF9F5] border-b border-[#E2D8C4] text-xs uppercase text-[#4D5E57]">
+            <tr>
+              <th className="p-3.5 w-10">
+                <input
+                  type="checkbox"
+                  checked={selectedIds.length > 0 && selectedIds.length === filtered.length}
+                  onChange={(e) => setSelectedIds(e.target.checked ? filtered.map((p) => p.id) : [])}
+                />
+              </th>
+              <th className="p-3.5">Product</th>
+              <th className="p-3.5">SKU</th>
+              <th className="p-3.5">Price</th>
+              <th className="p-3.5">Stock</th>
+              <th className="p-3.5">Status</th>
+              <th className="p-3.5 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#EFE7D8]">
+            {filtered.map((p) => (
+              <tr key={p.id} className="hover:bg-[#FBF9F5]/60">
+                <td className="p-3.5">
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.includes(p.id)}
+                    onChange={(e) =>
+                      setSelectedIds((prev) => (e.target.checked ? [...prev, p.id] : prev.filter((x) => x !== p.id)))
+                    }
+                  />
+                </td>
+                <td className="p-3.5 font-semibold text-[#0F241D]">
+                  <div className="flex items-center gap-3">
+                    <img src={p.images[0] || '/images/prod-ashwagandha.svg'} alt={p.name} className="h-10 w-10 rounded-lg object-cover bg-[#F4EFE6]" />
+                    <span>{p.name}</span>
+                  </div>
+                </td>
+                <td className="p-3.5 text-xs text-[#4D5E57]">{p.sku}</td>
+                <td className="p-3.5 font-bold">{formatINR(p.price)}</td>
+                <td className="p-3.5">{p.stock_quantity}</td>
+                <td className="p-3.5">
+                  <Badge tone={p.deleted_at ? 'danger' : 'success'}>{p.deleted_at ? 'Trashed' : p.status}</Badge>
+                </td>
+                <td className="p-3.5 text-right space-x-1">
+                  {p.deleted_at ? (
+                    <button type="button" onClick={() => restore(p.id)} aria-label="Restore product" className="p-2 rounded-lg hover:bg-[#EFE7D8] text-emerald-700 cursor-pointer">
+                      <RotateCcw className="h-4 w-4" />
+                    </button>
+                  ) : (
+                    <>
+                      <button type="button" onClick={() => setEditing(p)} aria-label="Edit product" className="p-2 rounded-lg hover:bg-[#EFE7D8] text-[#0F241D] cursor-pointer">
+                        <Edit2 className="h-4 w-4" />
+                      </button>
+                      <button type="button" onClick={() => softDelete(p.id)} aria-label="Delete product" className="p-2 rounded-lg hover:bg-red-50 text-red-700 cursor-pointer">
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Product Editor Modal */}
+      <Modal open={Boolean(editing)} onClose={() => setEditing(null)} title={editing?.id ? 'Edit Product' : 'Create Product'} maxWidth="max-w-2xl">
+        {editing && (
+          <form onSubmit={handleSave} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold mb-1">Product Name *</label>
+                <input
+                  required
+                  value={editing.name || ''}
+                  onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                  className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">SKU</label>
+                <input
+                  value={editing.sku || ''}
+                  onChange={(e) => setEditing({ ...editing, sku: e.target.value })}
+                  className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Category</label>
+                <select
+                  value={(editing as Product & { category_ids?: number[] }).category_ids?.[0] || editing.categories?.[0]?.id || 1}
+                  onChange={(e) => setEditing({ ...editing, category_ids: [Number(e.target.value)] } as Partial<Product>)}
+                  className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm bg-white"
+                >
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Regular Price (₹)</label>
+                <input
+                  type="number"
+                  required
+                  value={editing.regular_price ?? 999}
+                  onChange={(e) => setEditing({ ...editing, regular_price: Number(e.target.value) })}
+                  className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Sale Price (₹)</label>
+                <input
+                  type="number"
+                  value={editing.sale_price ?? ''}
+                  onChange={(e) => setEditing({ ...editing, sale_price: e.target.value ? Number(e.target.value) : null })}
+                  className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Stock Quantity</label>
+                <input
+                  type="number"
+                  required
+                  value={editing.stock_quantity ?? 0}
+                  onChange={(e) => setEditing({ ...editing, stock_quantity: Number(e.target.value) })}
+                  className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">GST Rate (%)</label>
+                <input
+                  type="number"
+                  value={editing.tax_rate_percent ?? 18}
+                  onChange={(e) => setEditing({ ...editing, tax_rate_percent: Number(e.target.value) })}
+                  className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold mb-1">Short Description</label>
+                <textarea
+                  rows={2}
+                  value={editing.short_description || ''}
+                  onChange={(e) => setEditing({ ...editing, short_description: e.target.value })}
+                  className="w-full rounded-xl border border-[#D4CBB8] p-3 text-sm"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold mb-1">SEO Title</label>
+                <input
+                  value={editing.seo_title || ''}
+                  onChange={(e) => setEditing({ ...editing, seo_title: e.target.value })}
+                  className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditing(null)} className="min-h-[42px] rounded-full border border-[#D4CBB8] px-5 text-sm font-semibold">
+                Cancel
+              </button>
+              <button type="submit" className="min-h-[42px] rounded-full bg-[#0F241D] px-6 text-sm font-bold text-white cursor-pointer">
+                Save Product
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+    </div>
+  );
+};

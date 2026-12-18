@@ -1,0 +1,212 @@
+import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const BASE_URL = 'http://127.0.0.1:5173';
+const SCREENSHOT_DIR = path.resolve('qa-screenshots');
+fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+
+const ALL_16_VIEWPORTS = [
+  320, 360, 375, 390, 414, 430, 480,
+  600, 768, 820, 1024,
+  1280, 1366, 1440, 1600, 1920,
+];
+
+const REPRESENTATIVE_VIEWPORTS = [320, 375, 768, 1280, 1440];
+
+async function checkLayoutHealth(page, route, width) {
+  await page.setViewportSize({ width, height: width < 768 ? 812 : 900 });
+  await page.evaluate(async () => {
+    const imgs = Array.from(document.querySelectorAll('img'));
+    for (const img of imgs) {
+      if (img.offsetParent !== null && !img.complete) {
+        img.scrollIntoView({ behavior: 'instant', block: 'center' });
+        await new Promise((r) => setTimeout(r, 80));
+      }
+    }
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  });
+  await page.waitForTimeout(250);
+  const metrics = await page.evaluate(() => {
+    const doc = document.documentElement;
+    const imgs = Array.from(document.querySelectorAll('img'));
+    const brokenImgs = imgs
+      .filter((img) => img.offsetParent !== null && (!img.complete || img.naturalWidth === 0))
+      .map((img) => img.src);
+    const headerOverlap = (() => {
+      const brand = document.querySelector('header a[href="/"]');
+      const searchBtn = document.querySelector('header button[aria-label="Search products"]');
+      if (!brand || !searchBtn) return false;
+      return brand.getBoundingClientRect().right > searchBtn.getBoundingClientRect().left + 1;
+    })();
+    return {
+      scrollWidth: doc.scrollWidth,
+      innerWidth: window.innerWidth,
+      brokenImgs,
+      headerOverlap,
+      bodyLen: document.body.innerText.trim().length,
+    };
+  });
+  assert.equal(metrics.headerOverlap, false, `Header brand overlaps icons on ${route} at ${width}px`);
+  assert.ok(
+    metrics.scrollWidth <= metrics.innerWidth,
+    `Horizontal overflow on ${route} at ${width}px: scrollWidth=${metrics.scrollWidth} > innerWidth=${metrics.innerWidth}`,
+  );
+  assert.equal(
+    metrics.brokenImgs.length,
+    0,
+    `Broken images on ${route} at ${width}px: ${metrics.brokenImgs.join(', ')}`,
+  );
+  assert.ok(metrics.bodyLen > 40, `Empty body on ${route} at ${width}px`);
+}
+
+async function run() {
+  const executablePath = fs.existsSync('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe')
+    ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
+    : 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath,
+  });
+
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+
+  const consoleErrors = [];
+  const failedRequests = [];
+
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => consoleErrors.push(err.message));
+  page.on('response', (res) => {
+    if (res.status() >= 400) failedRequests.push(`${res.status()} ${res.url()}`);
+  });
+
+  console.log('1. Testing Homepage across all 16 viewports...');
+  await page.goto(`${BASE_URL}/`, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(800);
+  const h1Opacity = await page.locator('h1 span span').first().evaluate((el) => Number(getComputedStyle(el).opacity));
+  assert.ok(h1Opacity > 0.9, `Hero H1 word span opacity expected > 0.9, got ${h1Opacity}`);
+  for (const w of ALL_16_VIEWPORTS) {
+    await checkLayoutHealth(page, '/', w);
+    if (w === 375 || w === 768 || w === 1440) {
+      await page.screenshot({ path: path.join(SCREENSHOT_DIR, `home-${w}.png`), fullPage: false });
+    }
+  }
+  console.log('   ✓ All 16 Homepage viewports passed with 0 overflow and 0 broken images.');
+
+  console.log('2. Testing public pages across representative viewports...');
+  const publicRoutes = [
+    '/shop',
+    '/category/adaptogens-stress',
+    '/product/ksm-66-ashwagandha-gold',
+    '/cart',
+    '/login',
+    '/track-order',
+    '/about',
+    '/contact',
+    '/faqs',
+    '/blog',
+    '/privacy-policy',
+  ];
+  for (const r of publicRoutes) {
+    await page.goto(`${BASE_URL}${r}`, { waitUntil: 'networkidle' });
+    for (const w of REPRESENTATIVE_VIEWPORTS) {
+      await checkLayoutHealth(page, r, w);
+    }
+  }
+  console.log(`   ✓ All ${publicRoutes.length} public routes passed responsive matrix.`);
+
+  console.log('3. Testing Search -> Product Detail -> Cart Drawer -> Coupon -> Razorpay Checkout...');
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await page.goto(`${BASE_URL}/`, { waitUntil: 'networkidle' });
+  await page.getByLabel('Search products').click();
+  const searchDialog = page.getByRole('dialog', { name: 'Search store' });
+  await searchDialog.getByPlaceholder(/Search Ashwagandha/i).fill('Shilajit');
+  await searchDialog.getByRole('link', { name: /Pure Himalayan Shilajit Resin Gold/i }).first().click();
+  await page.waitForURL('**/product/himalayan-shilajit-resin-gold');
+  await page.getByRole('button', { name: /Add to Bag/i }).click();
+
+  // Cart drawer opens
+  await page.getByRole('heading', { name: /Your Ritual Bag/i }).waitFor({ state: 'visible' });
+  await page.getByPlaceholder(/Coupon code/i).fill('AYUNTRA10');
+  await page.getByRole('button', { name: /^Apply$/i }).click();
+  await page.getByText(/AYUNTRA10 applied/i).first().waitFor({ state: 'visible' });
+
+  await page.getByRole('link', { name: /^Checkout$/i }).click();
+  await page.waitForURL('**/checkout');
+  await checkLayoutHealth(page, '/checkout', 375);
+  await checkLayoutHealth(page, '/checkout', 1440);
+  await page.setViewportSize({ width: 1280, height: 850 });
+
+  await page.locator('input[name="first_name"]').fill('Aarav');
+  await page.locator('input[name="last_name"]').fill('Kulkarni');
+  await page.locator('input[name="email"]').fill('aarav@example.com');
+  await page.locator('input[name="phone"]').fill('9845012345');
+  await page.locator('input[name="address_1"]').fill('42 100ft Rd Indiranagar');
+  await page.locator('input[name="city"]').fill('Bengaluru');
+  await page.locator('input[name="state"]').fill('Karnataka');
+  await page.locator('input[name="postcode"]').fill('560038');
+
+  await page.getByRole('button', { name: /Pay .* via Razorpay/i }).click();
+  await page.getByRole('button', { name: /Authorize & Verify Payment/i }).click();
+  await page.waitForURL('**/order-confirmation*');
+  await page.getByText(/Thank you for your order/i).waitFor({ state: 'visible' });
+  console.log('   ✓ Full checkout & Razorpay verification E2E passed.');
+
+  console.log('4. Testing Admin Login -> Dashboard -> Product CRUD -> Homepage Builder...');
+  await page.goto(`${BASE_URL}/login`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'Super Admin' }).click();
+  await page.getByRole('button', { name: 'Sign In' }).click();
+  await page.waitForURL('**/admin');
+  await page.getByText('Operations Overview').waitFor({ state: 'visible' });
+
+  for (const w of [375, 768, 1440]) {
+    await checkLayoutHealth(page, '/admin', w);
+  }
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'admin-1440.png') });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'admin-375.png') });
+  await page.setViewportSize({ width: 1280, height: 850 });
+
+  // Product CRUD
+  await page.goto(`${BASE_URL}/admin/products`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: /Add Product/i }).click();
+  const modal = page.getByRole('dialog');
+  await modal.locator('input').first().fill('QA Ashwa Plus');
+  await modal.getByRole('button', { name: /Save Product/i }).click();
+  await page.getByText('QA Ashwa Plus').waitFor({ state: 'visible' });
+
+  // Delete the QA product
+  page.once('dialog', (d) => d.accept());
+  const row = page.locator('tr', { hasText: 'QA Ashwa Plus' });
+  await row.getByLabel('Delete product').click();
+  await page.waitForTimeout(400);
+  await checkLayoutHealth(page, '/admin/products', 375);
+
+  // Homepage Builder
+  await page.goto(`${BASE_URL}/admin/homepage-builder`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: /Preview/i }).click();
+  await page.getByRole('button', { name: 'Mobile 375' }).click();
+  await page.getByRole('button', { name: 'Desktop' }).click();
+  await page.getByLabel('Close modal').click();
+  await page.getByRole('button', { name: /Publish Changes/i }).click();
+  await page.getByText(/Published live to Homepage/i).waitFor({ state: 'visible' });
+  await checkLayoutHealth(page, '/admin/homepage-builder', 375);
+  await checkLayoutHealth(page, '/admin/orders', 375);
+  console.log('   ✓ Admin CRUD, Homepage Builder Preview/Publish & Responsive checks passed.');
+
+  await browser.close();
+
+  assert.equal(consoleErrors.length, 0, `Console/Page errors detected: ${consoleErrors.join(' | ')}`);
+  assert.equal(failedRequests.length, 0, `5xx HTTP responses detected: ${failedRequests.join(' | ')}`);
+  console.log('ALL PLAYWRIGHT E2E & 16-VIEWPORT RESPONSIVE CHECKS PASSED WITH 0 ERRORS!');
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

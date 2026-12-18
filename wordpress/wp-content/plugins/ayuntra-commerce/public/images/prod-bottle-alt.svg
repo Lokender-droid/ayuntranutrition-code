@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" fill="none">
+  <rect width="600" height="600" rx="28" fill="#F8F5EE"/>
+  <rect x="110" y="96" width="380" height="408" rx="22" fill="#FFFFFF" stroke="#D9D3C7" stroke-width="2"/>
+  <rect x="110" y="96" width="380" height="58" rx="22" fill="#0F241D"/>
+  <text x="300" y="132" text-anchor="middle" fill="#FBF9F5" font-family="Georgia, serif" font-size="20" font-weight="700">NABL COA &amp; SUPPLEMENT FACTS</text>
+  <line x1="146" y1="205" x2="454" y2="205" stroke="#111D18" stroke-width="3"/>
+  <text x="146" y="236" fill="#111D18" font-family="sans-serif" font-size="14" font-weight="700">Batch Potency Assay</text>
+  <text x="454" y="236" text-anchor="end" fill="#3B6E5C" font-family="sans-serif" font-size="14" font-weight="700">PASS (102.4%)</text>
+  <line x1="146" y1="256" x2="454" y2="256" stroke="#E5E0D5"/>
+  <text x="146" y="286" fill="#111D18" font-family="sans-serif" font-size="14">Heavy Metals (Pb, As, Hg, Cd)</text>
+  <text x="454" y="286" text-anchor="end" fill="#3B6E5C" font-family="sans-serif" font-size="14" font-weight="700">&lt; 0.1 PPM (ND)</text>
+  <line x1="146" y1="306" x2="454" y2="306" stroke="#E5E0D5"/>
+  <text x="146" y="336" fill="#111D18" font-family="sans-serif" font-size="14">Microbial &amp; Aflatoxins</text>
+  <text x="454" y="336" text-anchor="end" fill="#3B6E5C" font-family="sans-serif" font-size="14" font-weight="700">ABSENT</text>
+  <line x1="146" y1="356" x2="454" y2="356" stroke="#E5E0D5"/>
+  <rect x="146" y="388" width="308" height="72" rx="14" fill="#F4EFE6"/>
+  <text x="300" y="420" text-anchor="middle" fill="#0F241D" font-family="sans-serif" font-size="13" font-weight="700">FSSAI • ISO-22000 • GMP CERTIFIED</text>
+  <text x="300" y="442" text-anchor="middle" fill="#4D5E57" font-family="sans-serif" font-size="12">Zero Proprietary Blends • 100% Label Disclosure</text>
+</svg>

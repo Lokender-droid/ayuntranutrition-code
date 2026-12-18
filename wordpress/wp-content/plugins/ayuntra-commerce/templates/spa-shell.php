@@ -37,6 +37,7 @@ $bootstrap = [
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="<?php echo esc_url(AYUNTRA_COMMERCE_URL . 'public/favicon.svg'); ?>" />
   <title><?php echo esc_html($seo['title']); ?></title>
   <meta name="description" content="<?php echo esc_attr($seo['desc']); ?>" />
   <link rel="canonical" href="<?php echo esc_url($seo['canonical']); ?>" />
