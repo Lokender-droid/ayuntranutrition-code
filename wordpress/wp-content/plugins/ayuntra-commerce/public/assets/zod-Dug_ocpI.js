@@ -1,4 +1,4 @@
-import{c as V}from"./index-C5_PTp7n.js";import{g as m,d as g,e as O}from"./vendor-query-D-4zWn50.js";/**
+import{c as V}from"./index-Bfr02O27.js";import{g as m,d as g,e as O}from"./vendor-query-D-4zWn50.js";/**
  * @license lucide-react v0.475.0 - ISC
  *
  * This source code is licensed under the ISC license.

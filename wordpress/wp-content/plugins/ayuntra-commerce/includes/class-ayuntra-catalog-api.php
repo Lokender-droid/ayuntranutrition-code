@@ -391,6 +391,21 @@ final class Ayuntra_Catalog_API extends Ayuntra_REST_Controller {
         if (isset($body['category_ids']) && is_array($body['category_ids'])) {
             $product->set_category_ids(array_map('intval', $body['category_ids']));
         }
+        if (isset($body['images']) && is_array($body['images'])) {
+            $clean_urls = array_values(array_filter(array_map('esc_url_raw', $body['images'])));
+            $attachment_ids = [];
+            foreach ($clean_urls as $img_url) {
+                $aid = attachment_url_to_postid($img_url);
+                if ($aid > 0) {
+                    $attachment_ids[] = $aid;
+                }
+            }
+            if (!empty($attachment_ids)) {
+                $product->set_image_id($attachment_ids[0]);
+                $product->set_gallery_image_ids(array_slice($attachment_ids, 1));
+            }
+            $product->update_meta_data('_ayuntra_image_urls', wp_json_encode($clean_urls));
+        }
 
         // Clinical nutrition custom meta
         $meta_fields = ['ingredients', 'dosage', 'lab_report_url', 'seo_title', 'seo_description', 'hsn_code'];
@@ -418,6 +433,13 @@ final class Ayuntra_Catalog_API extends Ayuntra_REST_Controller {
             $url = wp_get_attachment_image_url((int) $gid, 'large');
             if ($url) {
                 $images[] = $url;
+            }
+        }
+        if (empty($images)) {
+            $fallback_raw = (string) $product->get_meta('_ayuntra_image_urls');
+            $fallback = $fallback_raw ? json_decode($fallback_raw, true) : [];
+            if (is_array($fallback)) {
+                $images = $fallback;
             }
         }
 

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Edit2, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
+import { Edit2, Image as ImageIcon, Plus, RotateCcw, Search, Star, Trash2, Upload, X } from 'lucide-react';
 import { apiRequest, formatINR } from '../../lib/api';
 import { useCategories } from '../../hooks/useBootstrap';
 import { useToast } from '../../context/ToastContext';
@@ -17,10 +17,20 @@ export const AdminProductsPage: React.FC = () => {
   const [showTrash, setShowTrash] = useState(false);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [editing, setEditing] = useState<Partial<Product> | null>(null);
+  const [newImageUrl, setNewImageUrl] = useState('');
+  const [showMediaPicker, setShowMediaPicker] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
 
   const { data: products = [] } = useQuery({
     queryKey: ['admin-products', showTrash],
     queryFn: async () => (await apiRequest<Product[]>(`/admin/products?include_deleted=${showTrash}`)).data,
+  });
+
+  const { data: mediaAssets = [] } = useQuery({
+    queryKey: ['admin-media'],
+    queryFn: async () =>
+      (await apiRequest<Array<{ id: number; file_name: string; url: string }>>('/admin/media')).data,
+    enabled: Boolean(editing),
   });
 
   const filtered = useMemo(() => {
@@ -35,6 +45,56 @@ export const AdminProductsPage: React.FC = () => {
   const refresh = async () => {
     await qc.invalidateQueries({ queryKey: ['admin-products'] });
     await qc.invalidateQueries({ queryKey: ['shop-products'] });
+    await qc.invalidateQueries({ queryKey: ['products'] });
+    await qc.invalidateQueries({ queryKey: ['product'] });
+  };
+
+  const handleUploadProductImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !editing) return;
+    setUploadingImage(true);
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const base64 = String(reader.result || '').split(',')[1] || '';
+        const { data } = await apiRequest<{ id: number; url: string }>('/admin/media/upload', {
+          method: 'POST',
+          body: JSON.stringify({ file_name: file.name, mime_type: file.type, base64_data: base64 }),
+        });
+        const current = editing.images || [];
+        setEditing({ ...editing, images: [data.url, ...current] });
+        await qc.invalidateQueries({ queryKey: ['admin-media'] });
+        pushToast('Image uploaded and set as primary');
+      } catch (err: unknown) {
+        pushToast(err instanceof Error ? err.message : 'Image upload failed', 'error');
+      } finally {
+        setUploadingImage(false);
+        e.target.value = '';
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const addImageUrl = () => {
+    const url = newImageUrl.trim();
+    if (!url || !editing) return;
+    const current = editing.images || [];
+    if (!current.includes(url)) {
+      setEditing({ ...editing, images: [...current, url] });
+    }
+    setNewImageUrl('');
+  };
+
+  const setPrimaryImage = (idx: number) => {
+    if (!editing?.images) return;
+    const copy = [...editing.images];
+    const [picked] = copy.splice(idx, 1);
+    setEditing({ ...editing, images: [picked, ...copy] });
+  };
+
+  const removeImageAt = (idx: number) => {
+    if (!editing?.images) return;
+    setEditing({ ...editing, images: editing.images.filter((_, i) => i !== idx) });
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -290,6 +350,129 @@ export const AdminProductsPage: React.FC = () => {
                   onChange={(e) => setEditing({ ...editing, seo_title: e.target.value })}
                   className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
                 />
+              </div>
+
+              {/* Product Images & Gallery Manager */}
+              <div className="sm:col-span-2 rounded-2xl border border-[#E2D8C4] bg-[#FBF9F5] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold uppercase tracking-wider text-[#9F5B2A]">
+                      Product Images &amp; Gallery
+                    </div>
+                    <p className="text-[11px] text-[#4D5E57]">
+                      The first image is the primary storefront thumbnail.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <label className="min-h-[36px] inline-flex items-center gap-1.5 rounded-full bg-[#0F241D] px-4 text-xs font-bold text-white cursor-pointer hover:bg-[#18352B]">
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>{uploadingImage ? 'Uploading...' : 'Upload Image'}</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/avif,image/svg+xml"
+                        onChange={handleUploadProductImage}
+                        disabled={uploadingImage}
+                        className="hidden"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowMediaPicker((v) => !v)}
+                      className="min-h-[36px] inline-flex items-center gap-1.5 rounded-full border border-[#D4CBB8] bg-white px-3.5 text-xs font-semibold text-[#0F241D] hover:bg-[#EFE7D8] cursor-pointer"
+                    >
+                      <ImageIcon className="h-3.5 w-3.5" />
+                      <span>{showMediaPicker ? 'Hide Library' : 'Pick from Library'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Current Gallery Thumbnails */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {(editing.images || []).map((imgUrl, idx) => (
+                    <div
+                      key={`${imgUrl}-${idx}`}
+                      className={`relative rounded-xl border bg-white p-1.5 ${
+                        idx === 0 ? 'border-[#0F241D] ring-1 ring-[#0F241D]' : 'border-[#E2D8C4]'
+                      }`}
+                    >
+                      <img
+                        src={imgUrl}
+                        alt={`Product preview ${idx + 1}`}
+                        className="aspect-square w-full rounded-lg object-cover bg-[#F4EFE6]"
+                      />
+                      {idx === 0 ? (
+                        <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-[#0F241D]">
+                          <Star className="h-3 w-3 fill-[#C9933B] text-[#C9933B]" /> Primary
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setPrimaryImage(idx)}
+                          className="mt-1 text-[10px] font-semibold text-[#9F5B2A] hover:underline cursor-pointer"
+                        >
+                          Make Primary
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => removeImageAt(idx)}
+                        aria-label={`Remove image ${idx + 1}`}
+                        className="absolute top-2 right-2 h-6 w-6 rounded-full bg-white/95 border border-[#E2D8C4] inline-flex items-center justify-center text-red-700 hover:bg-red-50 cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Pick from Media Library */}
+                {showMediaPicker && (
+                  <div className="rounded-xl border border-[#E2D8C4] bg-white p-3 space-y-2">
+                    <div className="text-[11px] font-semibold text-[#4D5E57]">
+                      Click an uploaded asset to add it to this product:
+                    </div>
+                    {mediaAssets.length === 0 ? (
+                      <p className="text-xs text-[#4D5E57]">No uploaded media assets yet. Use "Upload Image" above.</p>
+                    ) : (
+                      <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 max-h-36 overflow-y-auto">
+                        {mediaAssets.map((asset) => (
+                          <button
+                            key={asset.id}
+                            type="button"
+                            onClick={() => {
+                              const current = editing.images || [];
+                              if (!current.includes(asset.url)) {
+                                setEditing({ ...editing, images: [...current, asset.url] });
+                              }
+                            }}
+                            className="rounded-lg border border-[#E2D8C4] p-1 hover:border-[#0F241D] cursor-pointer"
+                            title={asset.file_name}
+                          >
+                            <img src={asset.url} alt={asset.file_name} className="aspect-square w-full object-cover rounded" />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Paste / Add Image URL */}
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newImageUrl}
+                    onChange={(e) => setNewImageUrl(e.target.value)}
+                    placeholder="Or paste image URL (e.g. /images/prod-shilajit.svg or https://...)"
+                    className="flex-1 min-h-[38px] rounded-full border border-[#D4CBB8] bg-white px-3.5 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={addImageUrl}
+                    className="min-h-[38px] rounded-full bg-[#EFE7D8] px-4 text-xs font-bold text-[#0F241D] hover:bg-[#E2D8C4] cursor-pointer"
+                  >
+                    Add URL
+                  </button>
+                </div>
               </div>
             </div>
 

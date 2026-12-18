@@ -172,11 +172,13 @@ async function run() {
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'admin-375.png') });
   await page.setViewportSize({ width: 1280, height: 850 });
 
-  // Product CRUD
+  // Product CRUD + Product Image Gallery check
   await page.goto(`${BASE_URL}/admin/products`, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: /Add Product/i }).click();
   const modal = page.getByRole('dialog');
   await modal.locator('input').first().fill('QA Ashwa Plus');
+  await modal.getByPlaceholder(/Or paste image URL/i).fill('/images/prod-shilajit.svg');
+  await modal.getByRole('button', { name: /Add URL/i }).click();
   await modal.getByRole('button', { name: /Save Product/i }).click();
   await page.getByText('QA Ashwa Plus').waitFor({ state: 'visible' });
 

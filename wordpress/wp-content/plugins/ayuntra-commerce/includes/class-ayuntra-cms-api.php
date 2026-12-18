@@ -182,6 +182,11 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
                 'permission_callback' => fn() => $this->require_capability('ayuntra_manage_shipping'),
             ],
         ]);
+        register_rest_route($this->namespace, '/admin/media', [
+            'methods'             => WP_REST_Server::READABLE,
+            'callback'            => [$this, 'admin_list_media'],
+            'permission_callback' => fn() => $this->require_capability('ayuntra_manage_media'),
+        ]);
         register_rest_route($this->namespace, '/admin/media/upload', [
             'methods'             => WP_REST_Server::CREATABLE,
             'callback'            => [$this, 'admin_upload_media'],
@@ -622,15 +627,54 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
         return $this->ok(['id' => (int) $wpdb->insert_id], [], 201);
     }
 
+    public function admin_list_media(): WP_REST_Response {
+        global $wpdb;
+        $rows = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}ayuntra_media_assets ORDER BY id DESC", ARRAY_A);
+        return $this->ok($rows ?: []);
+    }
+
     public function admin_upload_media(WP_REST_Request $request): WP_REST_Response {
         $files = $request->get_file_params();
         $file  = $files['file'] ?? null;
+        $is_temp_base64 = false;
+
+        if (!is_array($file)) {
+            $body = (array) $request->get_json_params();
+            if (!empty($body['base64_data']) && !empty($body['file_name'])) {
+                $raw = base64_decode((string) $body['base64_data'], true);
+                if ($raw === false || strlen($raw) === 0) {
+                    return $this->fail('invalid_upload', 'Invalid base64 image payload.', 422);
+                }
+                require_once ABSPATH . 'wp-admin/includes/file.php';
+                $tmp_path = wp_tempnam(sanitize_file_name((string) $body['file_name']));
+                file_put_contents($tmp_path, $raw);
+                $file = [
+                    'name'     => sanitize_file_name((string) $body['file_name']),
+                    'type'     => sanitize_mime_type((string) ($body['mime_type'] ?? 'image/png')),
+                    'tmp_name' => $tmp_path,
+                    'error'    => 0,
+                    'size'     => strlen($raw),
+                ];
+                $is_temp_base64 = true;
+            }
+        }
+
         if (!is_array($file)) {
             return $this->fail('missing_file', 'No file uploaded.', 422);
         }
-        $check = Ayuntra_Security::validate_image_upload($file);
-        if (!$check['valid']) {
-            return $this->fail('invalid_upload', $check['message'], 422);
+
+        if (!$is_temp_base64) {
+            $check = Ayuntra_Security::validate_image_upload($file);
+            if (!$check['valid']) {
+                return $this->fail('invalid_upload', $check['message'], 422);
+            }
+        } else {
+            $checked = wp_check_filetype_and_ext($file['tmp_name'], $file['name']);
+            $check = ['mime' => $checked['type'] ?: $file['type']];
+            if ((int) $file['size'] > 5 * 1024 * 1024 || empty($checked['ext'])) {
+                @unlink($file['tmp_name']);
+                return $this->fail('invalid_upload', 'Unsupported file format or size exceeds 5 MB.', 422);
+            }
         }
 
         require_once ABSPATH . 'wp-admin/includes/file.php';
@@ -639,6 +683,9 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
 
         $attach_id = media_handle_sideload($file, 0);
         if (is_wp_error($attach_id)) {
+            if ($is_temp_base64 && file_exists($file['tmp_name'])) {
+                @unlink($file['tmp_name']);
+            }
             return $this->fail('upload_failed', $attach_id->get_error_message(), 500);
         }
 
