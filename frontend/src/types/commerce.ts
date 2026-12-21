@@ -1,6 +1,9 @@
 export interface StoreSettings {
   brand_name: string;
   tagline: string;
+  logo_url?: string;
+  favicon_url?: string;
+  brand_icon?: string;
   currency: string;
   currency_symbol: string;
   announcement_text: string;
@@ -22,6 +25,8 @@ export interface Category {
   slug: string;
   description: string;
   image_url: string;
+  icon?: string;
+  show_in_menu?: boolean | number;
   count: number;
   sort_order?: number;
 }
@@ -34,6 +39,16 @@ export interface ProductVariant {
   regular_price: number;
   in_stock: boolean;
   stock_qty: number;
+}
+
+export interface ProductAddon {
+  id: string;
+  title: string;
+  description?: string;
+  price: number;
+  image_url?: string;
+  icon?: string;
+  is_active?: boolean;
 }
 
 export interface SupplementFact {
@@ -61,6 +76,7 @@ export interface Product {
   images: string[];
   categories: Array<{ id: number; name: string; slug: string }>;
   variants: ProductVariant[];
+  addons?: ProductAddon[];
   tax_rate_percent: number;
   ingredients?: string;
   dosage?: string;
@@ -78,9 +94,11 @@ export interface CartItem {
   product_id: number;
   variant_id: number | null;
   variant_label?: string | null;
+  addons?: ProductAddon[];
   name: string;
   slug: string;
   price: number;
+  addons_total?: number;
   quantity: number;
   line_total: number;
   image_url: string;
@@ -111,17 +129,37 @@ export interface User {
   capabilities: string[];
 }
 
+export interface SectionAddonBlock {
+  id: string;
+  title: string;
+  description?: string;
+  badge?: string;
+  icon?: string;
+  media_type?: 'none' | 'image' | 'video';
+  media_url?: string;
+  cta_label?: string;
+  cta_url?: string;
+}
+
 export interface HomepageSectionContent {
   badge?: string;
+  icon?: string;
   heading?: string;
   description?: string;
   cta_primary_label?: string;
   cta_primary_url?: string;
   cta_secondary_label?: string;
   cta_secondary_url?: string;
+  media_type?: 'none' | 'image' | 'video';
   image_url?: string;
+  video_url?: string;
+  video_poster?: string;
+  video_autoplay?: boolean;
+  video_muted?: boolean;
+  video_loop?: boolean;
   background_color?: string;
   layout_variant?: string;
+  addons?: SectionAddonBlock[];
 }
 
 export interface HomepageResponsiveConfig {
@@ -164,6 +202,7 @@ export interface BlogPost {
   excerpt: string;
   content?: string;
   image_url: string;
+  video_url?: string;
   author_name?: string;
   read_time?: string;
   published_at: string;
@@ -185,7 +224,15 @@ export interface OrderRecord {
   tracking_number?: string;
   courier_name?: string;
   billing: Record<string, string>;
-  items: Array<{ name: string; quantity: number; total?: number; line_total?: number; price?: number }>;
+  items: Array<{
+    name: string;
+    quantity: number;
+    total?: number;
+    line_total?: number;
+    price?: number;
+    variant_label?: string | null;
+    addons?: ProductAddon[];
+  }>;
   history: Array<{ id: number; from_status: string; to_status: string; note: string; actor_name: string; created_at: string }>;
   created_at: string;
 }

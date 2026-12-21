@@ -2,11 +2,12 @@ import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Edit2, Image as ImageIcon, Plus, RotateCcw, Search, Star, Trash2, Upload, X } from 'lucide-react';
 import { apiRequest, formatINR } from '../../lib/api';
+import { ICON_OPTIONS } from '../../lib/icons';
 import { useCategories } from '../../hooks/useBootstrap';
 import { useToast } from '../../context/ToastContext';
 import { Modal } from '../../components/ui/Modal';
 import { Badge } from '../../components/ui/Badge';
-import type { Product } from '../../types/commerce';
+import type { Product, ProductAddon, ProductVariant } from '../../types/commerce';
 
 export const AdminProductsPage: React.FC = () => {
   const qc = useQueryClient();
@@ -95,6 +96,58 @@ export const AdminProductsPage: React.FC = () => {
   const removeImageAt = (idx: number) => {
     if (!editing?.images) return;
     setEditing({ ...editing, images: editing.images.filter((_, i) => i !== idx) });
+  };
+
+  const addVariant = () => {
+    if (!editing) return;
+    const next: ProductVariant = {
+      id: Date.now(),
+      sku: `${editing.sku || 'AYU'}-V${(editing.variants?.length || 0) + 1}`,
+      label: 'New Pack Size',
+      price: Number(editing.sale_price ?? editing.regular_price ?? 999),
+      regular_price: Number(editing.regular_price ?? 999),
+      in_stock: true,
+      stock_qty: 50,
+    };
+    setEditing({ ...editing, variants: [...(editing.variants || []), next] });
+  };
+
+  const updateVariant = (idx: number, patch: Partial<ProductVariant>) => {
+    if (!editing?.variants) return;
+    const copy = [...editing.variants];
+    copy[idx] = { ...copy[idx], ...patch };
+    setEditing({ ...editing, variants: copy });
+  };
+
+  const removeVariant = (idx: number) => {
+    if (!editing?.variants) return;
+    setEditing({ ...editing, variants: editing.variants.filter((_, i) => i !== idx) });
+  };
+
+  const addProductAddon = () => {
+    if (!editing) return;
+    const next: ProductAddon = {
+      id: `addon_${Date.now()}`,
+      title: 'Copper Measuring Spoon',
+      description: 'Precision Ayurvedic dosing accessory',
+      price: 149,
+      icon: 'Gift',
+      image_url: '',
+      is_active: true,
+    };
+    setEditing({ ...editing, addons: [...(editing.addons || []), next] });
+  };
+
+  const updateProductAddon = (idx: number, patch: Partial<ProductAddon>) => {
+    if (!editing?.addons) return;
+    const copy = [...editing.addons];
+    copy[idx] = { ...copy[idx], ...patch };
+    setEditing({ ...editing, addons: copy });
+  };
+
+  const removeProductAddon = (idx: number) => {
+    if (!editing?.addons) return;
+    setEditing({ ...editing, addons: editing.addons.filter((_, i) => i !== idx) });
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -350,6 +403,175 @@ export const AdminProductsPage: React.FC = () => {
                   onChange={(e) => setEditing({ ...editing, seo_title: e.target.value })}
                   className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold mb-1">Status</label>
+                <select
+                  value={editing.status || 'publish'}
+                  onChange={(e) => setEditing({ ...editing, status: e.target.value as 'publish' | 'draft' })}
+                  className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm bg-white"
+                >
+                  <option value="publish">Published (Live)</option>
+                  <option value="draft">Draft (Hidden)</option>
+                </select>
+              </div>
+              <div className="flex items-end pb-2">
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-[#0F241D] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editing.featured)}
+                    onChange={(e) => setEditing({ ...editing, featured: e.target.checked })}
+                    className="h-4 w-4 accent-[#0F241D]"
+                  />
+                  Show in Featured Products
+                </label>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold mb-1">Ingredients</label>
+                <input
+                  value={editing.ingredients || ''}
+                  onChange={(e) => setEditing({ ...editing, ingredients: e.target.value })}
+                  className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Dosage Protocol</label>
+                <input
+                  value={editing.dosage || ''}
+                  onChange={(e) => setEditing({ ...editing, dosage: e.target.value })}
+                  className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Lab Report COA URL</label>
+                <input
+                  value={editing.lab_report_url || ''}
+                  onChange={(e) => setEditing({ ...editing, lab_report_url: e.target.value })}
+                  className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+                />
+              </div>
+
+              {/* Variants Manager */}
+              <div className="sm:col-span-2 rounded-2xl border border-[#E2D8C4] bg-[#FBF9F5] p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-bold uppercase tracking-wider text-[#9F5B2A]">
+                    Pack Variants ({editing.variants?.length || 0})
+                  </div>
+                  <button
+                    type="button"
+                    onClick={addVariant}
+                    className="min-h-[32px] inline-flex items-center gap-1 rounded-full bg-[#EFE7D8] px-3 text-xs font-bold text-[#0F241D] cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Add Variant
+                  </button>
+                </div>
+                {(editing.variants || []).map((v, idx) => (
+                  <div key={v.id} className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-center rounded-xl bg-white border border-[#E2D8C4] p-2.5">
+                    <input
+                      value={v.label}
+                      onChange={(e) => updateVariant(idx, { label: e.target.value })}
+                      placeholder="Label (e.g. 60 Caps)"
+                      className="col-span-2 sm:col-span-5 min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                    />
+                    <input
+                      value={v.sku}
+                      onChange={(e) => updateVariant(idx, { sku: e.target.value })}
+                      placeholder="SKU"
+                      className="sm:col-span-3 min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                    />
+                    <input
+                      type="number"
+                      value={v.price}
+                      onChange={(e) => updateVariant(idx, { price: Number(e.target.value) })}
+                      placeholder="Price"
+                      className="sm:col-span-2 min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeVariant(idx)}
+                      className="col-span-2 sm:col-span-2 text-xs font-semibold text-red-700 hover:underline cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              {/* Product Add-ons Manager */}
+              <div className="sm:col-span-2 rounded-2xl border border-[#E2D8C4] bg-[#FBF9F5] p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold uppercase tracking-wider text-[#9F5B2A]">
+                      Product Add-ons ({editing.addons?.length || 0})
+                    </div>
+                    <p className="text-[11px] text-[#4D5E57]">
+                      Optional extras customers can tick on the product page (added to cart &amp; checkout total).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={addProductAddon}
+                    className="min-h-[32px] inline-flex items-center gap-1 rounded-full bg-[#0F241D] px-3 text-xs font-bold text-white cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Add Product Add-on
+                  </button>
+                </div>
+
+                {(editing.addons || []).map((addon, idx) => (
+                  <div key={addon.id} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center rounded-xl bg-white border border-[#E2D8C4] p-2.5">
+                    <input
+                      value={addon.title}
+                      onChange={(e) => updateProductAddon(idx, { title: e.target.value })}
+                      placeholder="Add-on Title"
+                      className="sm:col-span-4 min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                    />
+                    <input
+                      type="number"
+                      value={addon.price}
+                      onChange={(e) => updateProductAddon(idx, { price: Number(e.target.value) })}
+                      placeholder="Extra ₹"
+                      className="sm:col-span-2 min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                    />
+                    <select
+                      value={addon.icon || 'Gift'}
+                      onChange={(e) => updateProductAddon(idx, { icon: e.target.value })}
+                      className="sm:col-span-3 min-h-[36px] rounded-lg border border-[#D4CBB8] px-2 text-xs bg-white"
+                    >
+                      {ICON_OPTIONS.map((ic) => (
+                        <option key={ic} value={ic}>{ic}</option>
+                      ))}
+                    </select>
+                    <label className="sm:col-span-2 inline-flex items-center gap-1 text-xs font-semibold cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={addon.is_active !== false}
+                        onChange={(e) => updateProductAddon(idx, { is_active: e.target.checked })}
+                      />
+                      Active
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => removeProductAddon(idx)}
+                      className="sm:col-span-1 text-red-700 hover:underline text-xs font-semibold cursor-pointer"
+                    >
+                      Del
+                    </button>
+                    <input
+                      value={addon.description || ''}
+                      onChange={(e) => updateProductAddon(idx, { description: e.target.value })}
+                      placeholder="Short add-on description (optional)"
+                      className="sm:col-span-7 min-h-[34px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                    />
+                    <input
+                      value={addon.image_url || ''}
+                      onChange={(e) => updateProductAddon(idx, { image_url: e.target.value })}
+                      placeholder="Add-on image URL (optional)"
+                      className="sm:col-span-5 min-h-[34px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                    />
+                  </div>
+                ))}
               </div>
 
               {/* Product Images & Gallery Manager */}

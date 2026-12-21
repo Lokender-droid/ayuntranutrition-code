@@ -6,7 +6,12 @@ import { SeoHead } from '../components/ui/SeoHead';
 export const OrderConfirmationPage: React.FC = () => {
   const [params] = useSearchParams();
   const orderNumber = params.get('order') || 'AYU-2026-CONFIRMED';
+  const contact = params.get('contact') || '';
   const method = params.get('method') === 'cod' ? 'Cash on Delivery' : 'Razorpay Online (Verified)';
+
+  const trackHref = contact
+    ? `/track-order?order=${encodeURIComponent(orderNumber)}&contact=${encodeURIComponent(contact)}`
+    : `/track-order?order=${encodeURIComponent(orderNumber)}`;
 
   return (
     <div className="container-page py-12 sm:py-20 max-w-2xl text-center space-y-6">
@@ -36,7 +41,7 @@ export const OrderConfirmationPage: React.FC = () => {
 
       <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
         <Link
-          to={`/track-order?order=${encodeURIComponent(orderNumber)}`}
+          to={trackHref}
           className="min-h-[46px] w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-full bg-[#0F241D] px-6 text-sm font-bold text-white"
         >
           Track Order <ArrowRight className="h-4 w-4" />

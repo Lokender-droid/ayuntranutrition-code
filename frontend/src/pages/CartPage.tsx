@@ -51,6 +51,11 @@ export const CartPage: React.FC = () => {
                       {item.name}
                     </Link>
                     {item.variant_label && <p className="text-xs text-[#4D5E57] mt-0.5">{item.variant_label}</p>}
+                    {item.addons && item.addons.length > 0 && (
+                      <p className="text-xs text-[#9F5B2A] mt-0.5">
+                        Add-ons: {item.addons.map((a) => `${a.title} (+${formatINR(a.price)})`).join(', ')}
+                      </p>
+                    )}
                     <p className="text-sm font-semibold text-[#0F241D] mt-1">{formatINR(item.price)} each</p>
                   </div>
                 </div>

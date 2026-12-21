@@ -88,9 +88,9 @@ final class Ayuntra_Security {
         if (empty($file['tmp_name']) || !is_uploaded_file($file['tmp_name'])) {
             return ['valid' => false, 'message' => 'No valid uploaded file received.'];
         }
-        $max_bytes = 5 * 1024 * 1024;
+        $max_bytes = 25 * 1024 * 1024;
         if ((int) ($file['size'] ?? 0) > $max_bytes) {
-            return ['valid' => false, 'message' => 'File exceeds maximum 5 MB limit.'];
+            return ['valid' => false, 'message' => 'File exceeds maximum 25 MB limit.'];
         }
 
         $allowed_mimes = [
@@ -98,10 +98,14 @@ final class Ayuntra_Security {
             'png'          => 'image/png',
             'webp'         => 'image/webp',
             'avif'         => 'image/avif',
+            'svg'          => 'image/svg+xml',
+            'mp4'          => 'video/mp4',
+            'webm'         => 'video/webm',
+            'ogv|ogg'      => 'video/ogg',
         ];
         $checked = wp_check_filetype_and_ext($file['tmp_name'], $file['name'] ?? '', $allowed_mimes);
         if (empty($checked['ext']) || empty($checked['type'])) {
-            return ['valid' => false, 'message' => 'Unsupported file format. Allowed: JPG, PNG, WebP, AVIF.'];
+            return ['valid' => false, 'message' => 'Unsupported file format. Allowed: JPG, PNG, WebP, AVIF, SVG, MP4, WebM, OGG.'];
         }
 
         if (function_exists('finfo_open')) {

@@ -132,6 +132,7 @@ function serializeProduct(row, full = false) {
     images: JSON.parse(row.images_json || '[]'),
     categories: cats,
     variants: JSON.parse(row.variants_json || '[]'),
+    addons: JSON.parse(row.addons_json || '[]'),
     tax_rate_percent: Number(row.tax_rate_percent),
     deleted_at: row.deleted_at,
   };
@@ -180,11 +181,17 @@ function computeCartTotals(cart, state = '', paymentMethod = 'razorpay') {
     if (!prod) continue;
     const variants = JSON.parse(prod.variants_json || '[]');
     const variant = entry.variant_id ? variants.find((v) => Number(v.id) === Number(entry.variant_id)) : null;
-    const unitPrice = variant ? Number(variant.price) : prod.sale_price !== null ? Number(prod.sale_price) : Number(prod.regular_price);
+    const baseUnitPrice = variant ? Number(variant.price) : prod.sale_price !== null ? Number(prod.sale_price) : Number(prod.regular_price);
+
+    const productAddons = JSON.parse(prod.addons_json || '[]');
+    const selectedIds = Array.isArray(entry.addon_ids) ? entry.addon_ids.map(String) : [];
+    const matchedAddons = productAddons.filter((a) => a.is_active !== false && selectedIds.includes(String(a.id)));
+    const addonsTotal = matchedAddons.reduce((sum, a) => sum + Number(a.price || 0), 0);
+    const unitPrice = Math.round((baseUnitPrice + addonsTotal) * 100) / 100;
+
     const qty = Number(entry.quantity);
     const lineSub = Math.round(unitPrice * qty * 100) / 100;
     const taxRate = Number(prod.tax_rate_percent || 18);
-    // Prices are tax-exclusive base + GST breakdown for clarity, or compute cleanly
     const lineTax = Math.round(lineSub * (taxRate / 100) * 100) / 100;
     subtotal += lineSub;
     taxTotal += lineTax;
@@ -195,6 +202,8 @@ function computeCartTotals(cart, state = '', paymentMethod = 'razorpay') {
       product_id: prod.id,
       variant_id: entry.variant_id || null,
       variant_label: variant?.label || null,
+      addons: matchedAddons,
+      addons_total: Math.round(addonsTotal * 100) / 100,
       name: prod.name,
       slug: prod.slug,
       price: unitPrice,
@@ -292,7 +301,17 @@ const server = http.createServer(async (req, res) => {
     const filePath = path.join(UPLOADS_DIR, safeName);
     if (fs.existsSync(filePath)) {
       const ext = path.extname(safeName).toLowerCase();
-      const mimeMap = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
+      const mimeMap = {
+        '.png': 'image/png',
+        '.jpg': 'image/jpeg',
+        '.jpeg': 'image/jpeg',
+        '.webp': 'image/webp',
+        '.avif': 'image/avif',
+        '.svg': 'image/svg+xml',
+        '.mp4': 'video/mp4',
+        '.webm': 'video/webm',
+        '.ogg': 'video/ogg',
+      };
       res.writeHead(200, { 'Content-Type': mimeMap[ext] || 'application/octet-stream', 'Access-Control-Allow-Origin': '*' });
       fs.createReadStream(filePath).pipe(res);
       return;
@@ -333,7 +352,7 @@ const server = http.createServer(async (req, res) => {
           responsive: JSON.parse(s.responsive_json || '{}'),
         }));
       const nav_items = db
-        .prepare("SELECT id, title, subtitle, body AS url, meta_json FROM cms_items WHERE item_type = 'nav_item' AND is_active = 1 AND deleted_at IS NULL ORDER BY sort_order ASC")
+        .prepare("SELECT id, slug, title, subtitle, body AS url, media_url, sort_order, is_active, meta_json FROM cms_items WHERE item_type = 'nav_item' AND is_active = 1 AND deleted_at IS NULL ORDER BY sort_order ASC, id ASC")
         .all()
         .map((n) => ({ ...n, meta: JSON.parse(n.meta_json || '{}') }));
       const banners = db
@@ -541,17 +560,19 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       const pid = Number(body.product_id);
       const vid = body.variant_id ? Number(body.variant_id) : null;
+      const addonIds = Array.isArray(body.addon_ids) ? body.addon_ids.map(String).sort() : [];
       const qty = Math.max(1, Math.min(20, Number(body.quantity || 1)));
 
       const prod = db.prepare('SELECT * FROM products WHERE id = ? AND deleted_at IS NULL').get(pid);
       if (!prod || prod.stock_quantity <= 0) return fail(res, 'out_of_stock', 'Product is currently out of stock.', 409);
 
       const cart = loadCart(req, user?.id);
-      const key = `${pid}:${vid || 0}`;
+      const addonSuffix = addonIds.length ? `:${addonIds.join(',')}` : '';
+      const key = `${pid}:${vid || 0}${addonSuffix}`;
       const newQty = (cart.items[key]?.quantity || 0) + qty;
       if (newQty > prod.stock_quantity) return fail(res, 'insufficient_stock', `Only ${prod.stock_quantity} units available.`, 409);
 
-      cart.items[key] = { item_key: key, product_id: pid, variant_id: vid, quantity: newQty };
+      cart.items[key] = { item_key: key, product_id: pid, variant_id: vid, addon_ids: addonIds, quantity: newQty };
       saveCart(cart);
       return ok(res, computeCartTotals(cart));
     }
@@ -760,14 +781,16 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && route === '/orders/track') {
       if (!checkRateLimit(ip, 'track', 30, 60_000)) return fail(res, 'rate_limited', 'Too many tracking requests.', 429);
       const body = await readJson(req);
-      const orderNumber = sanitizeText(body.order_number).toUpperCase();
-      const contact = sanitizeText(body.contact).toLowerCase();
-      const order = db.prepare('SELECT * FROM orders WHERE order_number = ?').get(orderNumber);
-      if (!order) return fail(res, 'order_not_found', 'Order not found.', 404);
+      const orderNumber = sanitizeText(body.order_number).replace(/^#/, '').trim().toUpperCase();
+      const contact = sanitizeText(body.contact).trim().toLowerCase();
+      const order = db.prepare('SELECT * FROM orders WHERE UPPER(order_number) = ?').get(orderNumber);
+      if (!order) return fail(res, 'order_not_found', 'Order not found. Please check your Order ID (e.g. AYU-2026-1001).', 404);
       const billing = JSON.parse(order.billing_json || '{}');
       const phoneClean = String(billing.phone || '').replace(/\D/g, '');
       const contactClean = contact.replace(/\D/g, '');
-      if (contact !== String(billing.email || '').toLowerCase() && (!contactClean || !phoneClean.endsWith(contactClean))) {
+      const emailMatches = contact && contact === String(billing.email || '').trim().toLowerCase();
+      const phoneMatches = contactClean.length >= 6 && phoneClean.endsWith(contactClean.slice(-10));
+      if (!emailMatches && !phoneMatches) {
         return fail(res, 'verification_failed', 'Contact email or phone does not match this order.', 403);
       }
       return ok(res, serializeOrder(order));
@@ -851,9 +874,9 @@ const server = http.createServer(async (req, res) => {
         .prepare(`
           INSERT INTO products (
             name, slug, sku, short_description, description, regular_price, sale_price,
-            stock_quantity, featured, status, images_json, category_ids_json, variants_json,
-            tax_rate_percent, ingredients, dosage, seo_title, seo_description, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            stock_quantity, featured, status, images_json, category_ids_json, variants_json, addons_json,
+            tax_rate_percent, ingredients, dosage, lab_report_url, seo_title, seo_description, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
           name,
@@ -869,9 +892,11 @@ const server = http.createServer(async (req, res) => {
           JSON.stringify(body.images?.length ? body.images : ['/images/prod-ashwagandha.svg']),
           JSON.stringify(body.category_ids || [1]),
           JSON.stringify(body.variants || []),
+          JSON.stringify(body.addons || []),
           Number(body.tax_rate_percent || 18),
           sanitizeText(body.ingredients || ''),
           sanitizeText(body.dosage || ''),
+          sanitizeText(body.lab_report_url || ''),
           sanitizeText(body.seo_title || `${name} | Ayuntra Nutrition`),
           sanitizeText(body.seo_description || body.short_description || ''),
           now,
@@ -893,8 +918,8 @@ const server = http.createServer(async (req, res) => {
         UPDATE products SET
           name = ?, short_description = ?, description = ?, regular_price = ?, sale_price = ?,
           stock_quantity = ?, featured = ?, status = ?, images_json = ?, category_ids_json = ?,
-          variants_json = ?, tax_rate_percent = ?, ingredients = ?, dosage = ?, seo_title = ?,
-          seo_description = ?, updated_at = ?
+          variants_json = ?, addons_json = ?, tax_rate_percent = ?, ingredients = ?, dosage = ?,
+          lab_report_url = ?, seo_title = ?, seo_description = ?, updated_at = ?
         WHERE id = ?
       `).run(
         body.name !== undefined ? sanitizeText(body.name) : existing.name,
@@ -908,9 +933,11 @@ const server = http.createServer(async (req, res) => {
         body.images ? JSON.stringify(body.images) : existing.images_json,
         body.category_ids ? JSON.stringify(body.category_ids) : existing.category_ids_json,
         body.variants ? JSON.stringify(body.variants) : existing.variants_json,
+        body.addons ? JSON.stringify(body.addons) : existing.addons_json,
         body.tax_rate_percent !== undefined ? Number(body.tax_rate_percent) : existing.tax_rate_percent,
         body.ingredients !== undefined ? sanitizeText(body.ingredients) : existing.ingredients,
         body.dosage !== undefined ? sanitizeText(body.dosage) : existing.dosage,
+        body.lab_report_url !== undefined ? sanitizeText(body.lab_report_url) : existing.lab_report_url,
         body.seo_title !== undefined ? sanitizeText(body.seo_title) : existing.seo_title,
         body.seo_description !== undefined ? sanitizeText(body.seo_description) : existing.seo_description,
         new Date().toISOString(),
@@ -961,17 +988,38 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       const name = sanitizeText(body.name);
       const slug = sanitizeText(body.slug || name).toLowerCase().replace(/[^a-z0-9]+/g, '-');
-      const info = db.prepare('INSERT INTO categories (name, slug, description, image_url, sort_order) VALUES (?, ?, ?, ?, ?)').run(
+      const info = db.prepare('INSERT INTO categories (name, slug, description, image_url, icon, show_in_menu, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
         name,
         slug,
         sanitizeText(body.description || ''),
         body.image_url || '/images/cat-adaptogens.svg',
+        sanitizeText(body.icon || 'Leaf'),
+        body.show_in_menu !== false ? 1 : 0,
         Number(body.sort_order || 10),
       );
       logActivity(user, 'create', 'category', info.lastInsertRowid, `Created category ${name}`, ip);
       return ok(res, db.prepare('SELECT * FROM categories WHERE id = ?').get(info.lastInsertRowid), undefined, 201);
     }
     const catIdMatch = route.match(/^\/admin\/categories\/(\d+)$/);
+    if (catIdMatch && (req.method === 'PATCH' || req.method === 'PUT')) {
+      const user = requireCap(req, res, 'ayuntra_manage_categories');
+      if (!user) return;
+      const id = Number(catIdMatch[1]);
+      const existing = db.prepare('SELECT * FROM categories WHERE id = ?').get(id);
+      if (!existing) return fail(res, 'not_found', 'Category not found.', 404);
+      const body = await readJson(req);
+      db.prepare('UPDATE categories SET name = ?, description = ?, image_url = ?, icon = ?, show_in_menu = ?, sort_order = ? WHERE id = ?').run(
+        body.name !== undefined ? sanitizeText(body.name) : existing.name,
+        body.description !== undefined ? sanitizeText(body.description) : existing.description,
+        body.image_url !== undefined ? sanitizeText(body.image_url) : existing.image_url,
+        body.icon !== undefined ? sanitizeText(body.icon) : existing.icon,
+        body.show_in_menu !== undefined ? (body.show_in_menu ? 1 : 0) : existing.show_in_menu,
+        body.sort_order !== undefined ? Number(body.sort_order) : existing.sort_order,
+        id,
+      );
+      logActivity(user, 'update', 'category', id, `Updated category #${id}`, ip);
+      return ok(res, db.prepare('SELECT * FROM categories WHERE id = ?').get(id));
+    }
     if (catIdMatch && req.method === 'DELETE') {
       const user = requireCap(req, res, 'ayuntra_manage_categories');
       if (!user) return;
@@ -1167,18 +1215,20 @@ const server = http.createServer(async (req, res) => {
       const existing = db.prepare('SELECT * FROM cms_items WHERE id = ? AND item_type = ?').get(id, type);
       if (!existing) return fail(res, 'not_found', 'Item not found.', 404);
       const body = await readJson(req);
-      db.prepare('UPDATE cms_items SET title = ?, subtitle = ?, body = ?, media_url = ?, meta_json = ?, is_active = ?, updated_at = ? WHERE id = ?').run(
+      db.prepare('UPDATE cms_items SET title = ?, subtitle = ?, body = ?, media_url = ?, meta_json = ?, sort_order = ?, is_active = ?, updated_at = ? WHERE id = ?').run(
         body.title !== undefined ? sanitizeText(body.title) : existing.title,
         body.subtitle !== undefined ? sanitizeText(body.subtitle) : existing.subtitle,
         body.body !== undefined ? sanitizeRichHtml(body.body) : existing.body,
         body.media_url !== undefined ? sanitizeText(body.media_url) : existing.media_url,
         body.meta ? JSON.stringify(body.meta) : existing.meta_json,
+        body.sort_order !== undefined ? Number(body.sort_order) : existing.sort_order,
         body.is_active !== undefined ? (body.is_active ? 1 : 0) : existing.is_active,
         new Date().toISOString(),
         id,
       );
       logActivity(user, 'update', type, id, `Updated ${type} #${id}`, ip);
-      return ok(res, db.prepare('SELECT * FROM cms_items WHERE id = ?').get(id));
+      const updated = db.prepare('SELECT * FROM cms_items WHERE id = ?').get(id);
+      return ok(res, { ...updated, meta: JSON.parse(updated.meta_json || '{}') });
     }
     if (cmsIdMatch && req.method === 'DELETE') {
       const user = requireCap(req, res, 'ayuntra_manage_cms');
@@ -1308,12 +1358,22 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       const fileName = sanitizeText(body.file_name || `asset-${Date.now()}.png`).replace(/[^a-zA-Z0-9._-]/g, '_');
       const mime = String(body.mime_type || '');
-      if (!['image/png', 'image/jpeg', 'image/webp', 'image/avif', 'image/svg+xml'].includes(mime)) {
-        return fail(res, 'invalid_upload', 'Unsupported file MIME type. Allowed: PNG, JPEG, WebP, AVIF, SVG.', 422);
+      const allowedMimes = [
+        'image/png',
+        'image/jpeg',
+        'image/webp',
+        'image/avif',
+        'image/svg+xml',
+        'video/mp4',
+        'video/webm',
+        'video/ogg',
+      ];
+      if (!allowedMimes.includes(mime)) {
+        return fail(res, 'invalid_upload', 'Unsupported file MIME type. Allowed: PNG, JPEG, WebP, AVIF, SVG, MP4, WebM, OGG.', 422);
       }
       const buf = Buffer.from(String(body.base64_data || ''), 'base64');
-      if (buf.length === 0 || buf.length > 5 * 1024 * 1024) {
-        return fail(res, 'invalid_upload', 'File must be between 1 byte and 5 MB.', 422);
+      if (buf.length === 0 || buf.length > 25 * 1024 * 1024) {
+        return fail(res, 'invalid_upload', 'File must be between 1 byte and 25 MB.', 422);
       }
       const storedName = `${Date.now()}-${fileName}`;
       fs.writeFileSync(path.join(UPLOADS_DIR, storedName), buf);
@@ -1379,9 +1439,11 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       const pub = getSettings();
       const sec = getSecrets();
-      for (const k of ['brand_name', 'tagline', 'announcement_text', 'support_email', 'support_phone', 'razorpay_key_id', 'seo_default_title', 'seo_default_description']) {
+      for (const k of ['brand_name', 'tagline', 'logo_url', 'favicon_url', 'brand_icon', 'announcement_text', 'support_email', 'support_phone', 'razorpay_key_id', 'seo_default_title', 'seo_default_description']) {
         if (body[k] !== undefined) pub[k] = sanitizeText(body[k]);
       }
+      if (body.cod_enabled !== undefined) pub.cod_enabled = Boolean(body.cod_enabled);
+      if (body.razorpay_enabled !== undefined) pub.razorpay_enabled = Boolean(body.razorpay_enabled);
       if (body.gst_default_percent !== undefined) pub.gst_default_percent = Number(body.gst_default_percent);
       if (body.razorpay_key_secret) sec.key_secret = String(body.razorpay_key_secret);
       if (body.razorpay_webhook_secret) sec.webhook_secret = String(body.razorpay_webhook_secret);

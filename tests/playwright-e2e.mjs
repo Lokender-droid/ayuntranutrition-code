@@ -98,6 +98,18 @@ async function run() {
   }
   console.log('   ✓ All 16 Homepage viewports passed with 0 overflow and 0 broken images.');
 
+  console.log('1b. Testing Phone Menu Drawer height & visibility at 375px...');
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.getByLabel('Open navigation menu').click();
+  const mobileDialog = page.getByRole('dialog', { name: 'Mobile menu' });
+  await mobileDialog.waitFor({ state: 'visible' });
+  const asideBox = await mobileDialog.locator('aside').boundingBox();
+  assert.ok(asideBox && asideBox.height >= 700, `Phone menu drawer height must span viewport (>= 700px), got ${asideBox?.height}`);
+  await mobileDialog.getByRole('link', { name: /Track Order/i }).waitFor({ state: 'visible' });
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'mobile-menu-375.png') });
+  await mobileDialog.getByLabel('Close navigation menu').click();
+  await page.waitForTimeout(250);
+
   console.log('2. Testing public pages across representative viewports...');
   const publicRoutes = [
     '/shop',
@@ -155,7 +167,11 @@ async function run() {
   await page.getByRole('button', { name: /Authorize & Verify Payment/i }).click();
   await page.waitForURL('**/order-confirmation*');
   await page.getByText(/Thank you for your order/i).waitFor({ state: 'visible' });
-  console.log('   ✓ Full checkout & Razorpay verification E2E passed.');
+  await page.getByRole('link', { name: /Track Order/i }).click();
+  await page.waitForURL('**/track-order*');
+  await page.getByText(/Items Ordered/i).waitFor({ state: 'visible' });
+  await page.getByText(/Packed & Verified/i).waitFor({ state: 'visible' });
+  console.log('   ✓ Full checkout, Razorpay verification & live Order Tracking E2E passed.');
 
   console.log('4. Testing Admin Login -> Dashboard -> Product CRUD -> Homepage Builder...');
   await page.goto(`${BASE_URL}/login`, { waitUntil: 'networkidle' });
@@ -189,8 +205,11 @@ async function run() {
   await page.waitForTimeout(400);
   await checkLayoutHealth(page, '/admin/products', 375);
 
-  // Homepage Builder
+  // Homepage Builder: verify Image/Video media selector, Section Add-on Card, Preview & Publish
   await page.goto(`${BASE_URL}/admin/homepage-builder`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: /^Video$/i }).click();
+  await page.getByPlaceholder(/https:\/\/\.\.\.mp4/i).waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: /^Image$/i }).click();
   await page.getByRole('button', { name: /Preview/i }).click();
   await page.getByRole('button', { name: 'Mobile 375' }).click();
   await page.getByRole('button', { name: 'Desktop' }).click();

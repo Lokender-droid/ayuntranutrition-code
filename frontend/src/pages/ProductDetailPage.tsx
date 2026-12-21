@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { CheckCircle2, FileCheck2, Heart, Minus, Plus, ShieldCheck, ShoppingBag, Star, Truck } from 'lucide-react';
 import { apiRequest, formatINR } from '../lib/api';
+import { DynamicIcon } from '../lib/icons';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { useWishlist } from '../hooks/useBootstrap';
@@ -21,6 +22,7 @@ export const ProductDetailPage: React.FC = () => {
   const { pushToast } = useToast();
 
   const [selectedVariantId, setSelectedVariantId] = useState<number | null>(null);
+  const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>([]);
   const [activeImg, setActiveImg] = useState(0);
   const [qty, setQty] = useState(1);
 
@@ -35,6 +37,7 @@ export const ProductDetailPage: React.FC = () => {
     } else {
       setSelectedVariantId(null);
     }
+    setSelectedAddonIds([]);
     setActiveImg(0);
     setQty(1);
   }, [product]);
@@ -60,9 +63,17 @@ export const ProductDetailPage: React.FC = () => {
   }
 
   const activeVariant = product.variants?.find((v) => v.id === selectedVariantId) || null;
-  const activePrice = activeVariant ? activeVariant.price : product.price;
-  const activeRegular = activeVariant ? activeVariant.regular_price : product.regular_price;
+  const activeAddons = (product.addons || []).filter((a) => a.is_active !== false);
+  const addonsUnitExtra = activeAddons
+    .filter((a) => selectedAddonIds.includes(String(a.id)))
+    .reduce((sum, a) => sum + Number(a.price || 0), 0);
+  const activePrice = (activeVariant ? activeVariant.price : product.price) + addonsUnitExtra;
+  const activeRegular = (activeVariant ? activeVariant.regular_price : product.regular_price) + addonsUnitExtra;
   const isWishlisted = wishlistIds.includes(product.id);
+
+  const toggleAddon = (id: string) => {
+    setSelectedAddonIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
 
   const handleWishlist = async () => {
     if (!user) {
@@ -187,6 +198,49 @@ export const ProductDetailPage: React.FC = () => {
             </div>
           )}
 
+          {/* Product Add-ons */}
+          {activeAddons.length > 0 && (
+            <div className="space-y-2 pt-1">
+              <div className="text-xs font-bold uppercase tracking-wider text-[#111D18]">Optional Add-ons</div>
+              <div className="space-y-2">
+                {activeAddons.map((addon) => {
+                  const checked = selectedAddonIds.includes(String(addon.id));
+                  return (
+                    <label
+                      key={addon.id}
+                      className={`flex items-center justify-between gap-3 rounded-xl border p-3 cursor-pointer transition-all ${
+                        checked ? 'border-[#0F241D] bg-[#0F241D]/5' : 'border-[#D4CBB8] bg-white hover:border-[#0F241D]/50'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleAddon(String(addon.id))}
+                          className="h-4 w-4 accent-[#0F241D]"
+                        />
+                        {addon.image_url ? (
+                          <img src={addon.image_url} alt={addon.title} className="h-9 w-9 rounded-lg object-cover bg-[#F4EFE6]" />
+                        ) : addon.icon ? (
+                          <span className="h-9 w-9 rounded-lg bg-[#EFE7D8] inline-flex items-center justify-center text-[#0F241D]">
+                            <DynamicIcon name={addon.icon} className="h-4 w-4" />
+                          </span>
+                        ) : null}
+                        <div className="min-w-0">
+                          <div className="text-xs sm:text-sm font-semibold text-[#0F241D]">{addon.title}</div>
+                          {addon.description && <div className="text-[11px] text-[#4D5E57] truncate">{addon.description}</div>}
+                        </div>
+                      </div>
+                      <span className="text-xs sm:text-sm font-bold text-[#9F5B2A] shrink-0">
+                        +{formatINR(addon.price)}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Qty & Add to Bag */}
           <div className="flex flex-wrap items-center gap-3 pt-2">
             <div className="inline-flex items-center rounded-full border border-[#D4CBB8] bg-white">
@@ -212,7 +266,7 @@ export const ProductDetailPage: React.FC = () => {
             <button
               type="button"
               disabled={!product.in_stock}
-              onClick={() => addItem(product.id, selectedVariantId, qty)}
+              onClick={() => addItem(product.id, selectedVariantId, qty, selectedAddonIds)}
               className="min-h-[48px] flex-1 inline-flex items-center justify-center gap-2 rounded-full bg-[#0F241D] px-6 text-sm font-bold text-[#FBF9F5] hover:bg-[#18352B] disabled:opacity-40 cursor-pointer"
             >
               <ShoppingBag className="h-4 w-4 text-[#E5BA68]" />

@@ -40,6 +40,7 @@ export const CheckoutPage: React.FC = () => {
     order_number: string;
     razorpay_order_id: string;
     amount_paise: number;
+    contact_email?: string;
   } | null>(null);
 
   const {
@@ -101,8 +102,9 @@ export const CheckoutPage: React.FC = () => {
 
       if (data.payment_method === 'cod') {
         await refreshCart();
+        sessionStorage.setItem('ayuntra_last_order', JSON.stringify({ order: data.order_number, contact: values.email }));
         pushToast(`Order ${data.order_number} confirmed!`);
-        navigate(`/order-confirmation?order=${encodeURIComponent(data.order_number)}&method=cod`);
+        navigate(`/order-confirmation?order=${encodeURIComponent(data.order_number)}&method=cod&contact=${encodeURIComponent(values.email)}`);
         return;
       }
 
@@ -112,6 +114,7 @@ export const CheckoutPage: React.FC = () => {
           order_number: data.order_number,
           razorpay_order_id: data.razorpay_order_id,
           amount_paise: data.amount_paise || 0,
+          contact_email: values.email,
         });
       }
     } catch (err: unknown) {
@@ -147,10 +150,14 @@ export const CheckoutPage: React.FC = () => {
       );
 
       if (verified.verified) {
+        const contactEmail = rzpSession.contact_email || '';
         setRzpSession(null);
         await refreshCart();
+        if (contactEmail) {
+          sessionStorage.setItem('ayuntra_last_order', JSON.stringify({ order: verified.order_number, contact: contactEmail }));
+        }
         pushToast(`Payment verified! Order ${verified.order_number} confirmed.`);
-        navigate(`/order-confirmation?order=${encodeURIComponent(verified.order_number)}&method=razorpay`);
+        navigate(`/order-confirmation?order=${encodeURIComponent(verified.order_number)}&method=razorpay&contact=${encodeURIComponent(contactEmail)}`);
       }
     } catch (err: unknown) {
       pushToast(err instanceof Error ? err.message : 'Payment verification failed', 'error');

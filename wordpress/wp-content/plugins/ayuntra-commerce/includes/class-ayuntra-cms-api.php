@@ -739,10 +739,16 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
         $settings = (array) get_option('ayuntra_store_settings', []);
         $secrets  = (array) get_option('ayuntra_razorpay_secrets', []);
 
-        foreach (['brand_name', 'tagline', 'announcement_text', 'support_email', 'support_phone', 'razorpay_key_id', 'seo_default_title', 'seo_default_description'] as $key) {
+        foreach (['brand_name', 'tagline', 'logo_url', 'favicon_url', 'brand_icon', 'announcement_text', 'support_email', 'support_phone', 'razorpay_key_id', 'seo_default_title', 'seo_default_description'] as $key) {
             if (isset($body[$key])) {
                 $settings[$key] = sanitize_text_field((string) $body[$key]);
             }
+        }
+        if (isset($body['cod_enabled'])) {
+            $settings['cod_enabled'] = (bool) $body['cod_enabled'];
+        }
+        if (isset($body['razorpay_enabled'])) {
+            $settings['razorpay_enabled'] = (bool) $body['razorpay_enabled'];
         }
         if (isset($body['gst_default_percent'])) {
             $settings['gst_default_percent'] = (float) $body['gst_default_percent'];

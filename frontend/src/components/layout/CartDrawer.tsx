@@ -111,6 +111,11 @@ export const CartDrawer: React.FC = () => {
                       {item.variant_label && (
                         <p className="text-xs text-[#4D5E57] mt-0.5">{item.variant_label}</p>
                       )}
+                      {item.addons && item.addons.length > 0 && (
+                        <p className="text-[11px] text-[#9F5B2A] mt-0.5">
+                          + {item.addons.map((a) => a.title).join(', ')}
+                        </p>
+                      )}
                       <div className="mt-2 flex items-center justify-between gap-2">
                         <div className="inline-flex items-center rounded-full border border-[#D4CBB8]">
                           <button

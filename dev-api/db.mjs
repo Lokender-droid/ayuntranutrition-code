@@ -30,6 +30,8 @@ export function initDatabase() {
       slug TEXT NOT NULL UNIQUE,
       description TEXT DEFAULT '',
       image_url TEXT DEFAULT '',
+      icon TEXT DEFAULT 'Leaf',
+      show_in_menu INTEGER NOT NULL DEFAULT 1,
       sort_order INTEGER NOT NULL DEFAULT 0
     );
 
@@ -50,6 +52,7 @@ export function initDatabase() {
       images_json TEXT NOT NULL DEFAULT '[]',
       category_ids_json TEXT NOT NULL DEFAULT '[]',
       variants_json TEXT NOT NULL DEFAULT '[]',
+      addons_json TEXT NOT NULL DEFAULT '[]',
       tax_rate_percent REAL NOT NULL DEFAULT 18,
       hsn_code TEXT DEFAULT '21069099',
       ingredients TEXT DEFAULT '',
@@ -237,6 +240,14 @@ export function initDatabase() {
     );
   `);
 
+  // Safe additive column migrations for existing local SQLite DBs
+  const catCols = db.prepare('PRAGMA table_info(categories)').all().map((c) => c.name);
+  if (!catCols.includes('icon')) db.exec("ALTER TABLE categories ADD COLUMN icon TEXT DEFAULT 'Leaf'");
+  if (!catCols.includes('show_in_menu')) db.exec('ALTER TABLE categories ADD COLUMN show_in_menu INTEGER NOT NULL DEFAULT 1');
+
+  const prodCols = db.prepare('PRAGMA table_info(products)').all().map((c) => c.name);
+  if (!prodCols.includes('addons_json')) db.exec("ALTER TABLE products ADD COLUMN addons_json TEXT NOT NULL DEFAULT '[]'");
+
   seedIfEmpty();
 }
 
@@ -249,6 +260,9 @@ function seedIfEmpty() {
   const publicSettings = {
     brand_name: 'Ayuntra Nutrition',
     tagline: 'Clinical Ayurveda Meets Modern Performance',
+    logo_url: '',
+    favicon_url: '/favicon.svg',
+    brand_icon: 'Leaf',
     currency: 'INR',
     currency_symbol: '₹',
     announcement_text: 'Free Express Shipping above ₹999 • NABL Lab-Tested Purity • Use code AYUNTRA10 for 10% Off',
@@ -795,12 +809,12 @@ function seedIfEmpty() {
   banners.forEach(([t, sub, link, img, meta], idx) => insertCms.run('banner', `banner-${idx + 1}`, t, sub, link, img, JSON.stringify(meta), idx + 1, now, now));
 
   const navs = [
-    ['Shop All', '/shop', 'Browse full clinical catalog', { mega: true }],
-    ['Adaptogens', '/category/adaptogens-stress', 'KSM-66, Magnesium & Calm', { mega: false }],
-    ['Strength & Shilajit', '/category/strength-vitality', 'Pure resin & creatine', { mega: false }],
-    ['Plant Protein', '/category/plant-proteins', 'Fermented clean protein', { mega: false }],
-    ['Our Science', '/about', 'NABL lab testing & sourcing', { mega: false }],
-    ['Journal', '/blog', 'Clinical guides & protocols', { mega: false }],
+    ['Shop All', '/shop', 'Browse full clinical catalog', { mega: true, icon: 'ShoppingBag', show_in_desktop: true, show_in_mobile: true }],
+    ['Adaptogens', '/category/adaptogens-stress', 'KSM-66, Magnesium & Calm', { mega: false, icon: 'Leaf', show_in_desktop: true, show_in_mobile: true }],
+    ['Strength & Shilajit', '/category/strength-vitality', 'Pure resin & creatine', { mega: false, icon: 'Zap', show_in_desktop: true, show_in_mobile: true }],
+    ['Plant Protein', '/category/plant-proteins', 'Fermented clean protein', { mega: false, icon: 'Package', show_in_desktop: true, show_in_mobile: true }],
+    ['Our Science', '/about', 'NABL lab testing & sourcing', { mega: false, icon: 'FlaskConical', show_in_desktop: true, show_in_mobile: true }],
+    ['Journal', '/blog', 'Clinical guides & protocols', { mega: false, icon: 'BookOpen', show_in_desktop: true, show_in_mobile: true }],
   ];
   navs.forEach(([t, url, sub, meta], idx) => insertCms.run('nav_item', `nav-${idx + 1}`, t, sub, url, '', JSON.stringify(meta), idx + 1, now, now));
 

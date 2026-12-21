@@ -420,6 +420,9 @@ final class Ayuntra_Catalog_API extends Ayuntra_REST_Controller {
         if (isset($body['supplement_facts']) && is_array($body['supplement_facts'])) {
             $product->update_meta_data('_ayuntra_supplement_facts', wp_json_encode(Ayuntra_Security::sanitize_recursive($body['supplement_facts'])));
         }
+        if (isset($body['addons']) && is_array($body['addons'])) {
+            $product->update_meta_data('_ayuntra_addons', wp_json_encode(Ayuntra_Security::sanitize_recursive($body['addons'])));
+        }
     }
 
     private function serialize_product(WC_Product $product, bool $full = false): array {
@@ -482,6 +485,7 @@ final class Ayuntra_Catalog_API extends Ayuntra_REST_Controller {
             'images'            => $images,
             'categories'        => $cats,
             'variants'          => $variants,
+            'addons'            => json_decode((string) ($product->get_meta('_ayuntra_addons') ?: '[]'), true) ?: [],
             'tax_rate_percent'  => (float) ($product->get_meta('_ayuntra_tax_rate_percent') ?: 18),
         ];
 

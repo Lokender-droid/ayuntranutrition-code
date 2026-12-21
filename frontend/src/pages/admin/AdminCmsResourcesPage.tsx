@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { Copy, Edit2, Eye, EyeOff, Film, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
+import { DynamicIcon, ICON_OPTIONS } from '../../lib/icons';
 import { useToast } from '../../context/ToastContext';
 import { Badge } from '../../components/ui/Badge';
+import { Modal } from '../../components/ui/Modal';
 import type { BlogPost, Category, CmsItem, StoreSettings, User } from '../../types/commerce';
 
 export const AdminCategoriesPage: React.FC = () => {
@@ -11,25 +13,84 @@ export const AdminCategoriesPage: React.FC = () => {
   const { pushToast } = useToast();
   const [name, setName] = useState('');
   const [desc, setDesc] = useState('');
+  const [icon, setIcon] = useState('Leaf');
+  const [imageUrl, setImageUrl] = useState('/images/cat-adaptogens.svg');
+  const [showInMenu, setShowInMenu] = useState(true);
+  const [editing, setEditing] = useState<Category | null>(null);
 
   const { data: cats = [] } = useQuery({
     queryKey: ['admin-categories'],
     queryFn: async () => (await apiRequest<Category[]>('/admin/categories')).data,
   });
 
+  const refresh = async () => {
+    await qc.invalidateQueries({ queryKey: ['admin-categories'] });
+    await qc.invalidateQueries({ queryKey: ['categories'] });
+  };
+
+  const uploadCategoryImage = async (file: File, onUrl: (url: string) => void) => {
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const base64 = String(reader.result || '').split(',')[1] || '';
+      try {
+        const { data } = await apiRequest<{ url: string }>('/admin/media/upload', {
+          method: 'POST',
+          body: JSON.stringify({ file_name: file.name, mime_type: file.type, base64_data: base64 }),
+        });
+        onUrl(data.url);
+        pushToast('Category image uploaded');
+      } catch (err: unknown) {
+        pushToast(err instanceof Error ? err.message : 'Upload failed', 'error');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const createCat = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiRequest('/admin/categories', { method: 'POST', body: JSON.stringify({ name, description: desc }) });
+    await apiRequest('/admin/categories', {
+      method: 'POST',
+      body: JSON.stringify({ name, description: desc, icon, image_url: imageUrl, show_in_menu: showInMenu }),
+    });
     setName('');
     setDesc('');
-    await qc.invalidateQueries({ queryKey: ['admin-categories'] });
+    await refresh();
     pushToast('Category created');
+  };
+
+  const saveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editing) return;
+    await apiRequest(`/admin/categories/${editing.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        name: editing.name,
+        description: editing.description,
+        icon: editing.icon,
+        image_url: editing.image_url,
+        show_in_menu: Boolean(editing.show_in_menu),
+        sort_order: editing.sort_order ?? 1,
+      }),
+    });
+    setEditing(null);
+    await refresh();
+    pushToast('Category updated');
+  };
+
+  const toggleMenu = async (cat: Category) => {
+    const next = !(cat.show_in_menu !== false && cat.show_in_menu !== 0);
+    await apiRequest(`/admin/categories/${cat.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ show_in_menu: next }),
+    });
+    await refresh();
+    pushToast(next ? `${cat.name} shown in menu` : `${cat.name} hidden from menu`);
   };
 
   const removeCat = async (id: number) => {
     try {
       await apiRequest(`/admin/categories/${id}`, { method: 'DELETE' });
-      await qc.invalidateQueries({ queryKey: ['admin-categories'] });
+      await refresh();
       pushToast('Category removed');
     } catch (err: unknown) {
       pushToast(err instanceof Error ? err.message : 'Cannot delete category', 'error');
@@ -38,27 +99,116 @@ export const AdminCategoriesPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D]">Categories</h1>
-      <form onSubmit={createCat} className="rounded-2xl border border-[#E2D8C4] bg-white p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Category Name" className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
-        <input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Description" className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+      <div>
+        <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D]">Categories & Menu Visibility</h1>
+        <p className="text-xs sm:text-sm text-[#4D5E57]">Manage category images, icons, sort order, and whether each category appears in storefront menus.</p>
+      </div>
+
+      <form onSubmit={createCat} className="rounded-2xl border border-[#E2D8C4] bg-white p-4 grid grid-cols-1 sm:grid-cols-6 gap-3 items-center">
+        <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Category Name" className="sm:col-span-2 min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+        <input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Description" className="sm:col-span-2 min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+        <select value={icon} onChange={(e) => setIcon(e.target.value)} className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm bg-white">
+          {ICON_OPTIONS.map((ic) => <option key={ic} value={ic}>Icon: {ic}</option>)}
+        </select>
         <button type="submit" className="min-h-[42px] rounded-full bg-[#0F241D] text-sm font-bold text-white cursor-pointer">
           Add Category
         </button>
+        <div className="sm:col-span-4 flex items-center gap-2">
+          <input value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="Image URL" className="flex-1 min-h-[38px] rounded-xl border border-[#D4CBB8] px-3 text-xs" />
+          <label className="min-h-[38px] inline-flex items-center gap-1 rounded-full bg-[#EFE7D8] px-3 text-xs font-bold cursor-pointer">
+            <Upload className="h-3.5 w-3.5" /> Upload
+            <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && uploadCategoryImage(e.target.files[0], setImageUrl)} />
+          </label>
+        </div>
+        <label className="sm:col-span-2 inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
+          <input type="checkbox" checked={showInMenu} onChange={(e) => setShowInMenu(e.target.checked)} className="h-4 w-4 accent-[#0F241D]" />
+          Show in Storefront Menu
+        </label>
       </form>
+
       <div className="rounded-2xl border border-[#E2D8C4] bg-white divide-y divide-[#EFE7D8]">
-        {cats.map((c) => (
-          <div key={c.id} className="p-4 flex items-center justify-between gap-4">
-            <div>
-              <div className="font-bold text-[#0F241D]">{c.name} <span className="text-xs text-[#4D5E57]">/{c.slug}</span></div>
-              <div className="text-xs text-[#4D5E57]">{c.description}</div>
+        {cats.map((c) => {
+          const inMenu = c.show_in_menu !== false && c.show_in_menu !== 0;
+          return (
+            <div key={c.id} className="p-4 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <img src={c.image_url || '/images/cat-adaptogens.svg'} alt={c.name} className="h-12 w-12 rounded-xl object-cover bg-[#EFE7D8] shrink-0" />
+                <div className="min-w-0">
+                  <div className="font-bold text-[#0F241D] flex items-center gap-1.5">
+                    {c.icon && <DynamicIcon name={c.icon} className="h-4 w-4 text-[#9F5B2A]" />}
+                    <span>{c.name}</span>
+                    <span className="text-xs text-[#4D5E57] font-normal">/{c.slug}</span>
+                  </div>
+                  <div className="text-xs text-[#4D5E57] truncate">{c.description}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => toggleMenu(c)}
+                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold cursor-pointer ${
+                    inMenu ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-stone-100 text-stone-600 border border-stone-200'
+                  }`}
+                >
+                  {inMenu ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                  {inMenu ? 'In Menu' : 'Hidden'}
+                </button>
+                <button type="button" onClick={() => setEditing(c)} aria-label={`Edit ${c.name}`} className="p-2 text-[#0F241D] hover:bg-[#EFE7D8] rounded-lg cursor-pointer">
+                  <Edit2 className="h-4 w-4" />
+                </button>
+                <button type="button" onClick={() => removeCat(c.id)} aria-label={`Delete ${c.name}`} className="p-2 text-red-700 hover:bg-red-50 rounded-lg cursor-pointer">
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
             </div>
-            <button type="button" onClick={() => removeCat(c.id)} aria-label={`Delete ${c.name}`} className="p-2 text-red-700 hover:bg-red-50 rounded-lg cursor-pointer">
-              <Trash2 className="h-4 w-4" />
-            </button>
-          </div>
-        ))}
+          );
+        })}
       </div>
+
+      <Modal open={Boolean(editing)} onClose={() => setEditing(null)} title="Edit Category">
+        {editing && (
+          <form onSubmit={saveEdit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-semibold mb-1">Name</label>
+              <input required value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Description</label>
+              <textarea rows={2} value={editing.description} onChange={(e) => setEditing({ ...editing, description: e.target.value })} className="w-full rounded-xl border border-[#D4CBB8] p-3 text-sm" />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Icon</label>
+                <select value={editing.icon || 'Leaf'} onChange={(e) => setEditing({ ...editing, icon: e.target.value })} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm bg-white">
+                  {ICON_OPTIONS.map((ic) => <option key={ic} value={ic}>{ic}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Sort Order</label>
+                <input type="number" value={editing.sort_order ?? 1} onChange={(e) => setEditing({ ...editing, sort_order: Number(e.target.value) })} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Category Image URL</label>
+              <div className="flex gap-2">
+                <input value={editing.image_url || ''} onChange={(e) => setEditing({ ...editing, image_url: e.target.value })} className="flex-1 min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-xs" />
+                <label className="min-h-[40px] inline-flex items-center gap-1 rounded-full bg-[#EFE7D8] px-3 text-xs font-bold cursor-pointer">
+                  <Upload className="h-3.5 w-3.5" /> Upload
+                  <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && uploadCategoryImage(e.target.files[0], (url) => setEditing({ ...editing, image_url: url }))} />
+                </label>
+              </div>
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
+              <input type="checkbox" checked={editing.show_in_menu !== false && editing.show_in_menu !== 0} onChange={(e) => setEditing({ ...editing, show_in_menu: e.target.checked })} />
+              Show in Storefront Navigation Menu
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setEditing(null)} className="min-h-[40px] rounded-full border border-[#D4CBB8] px-5 text-xs font-semibold">Cancel</button>
+              <button type="submit" className="min-h-[40px] rounded-full bg-[#0F241D] px-5 text-xs font-bold text-white cursor-pointer">Save Category</button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 };
@@ -170,10 +320,14 @@ export const AdminShippingPage: React.FC = () => {
 export const AdminCmsContentPage: React.FC = () => {
   const qc = useQueryClient();
   const { pushToast } = useToast();
-  const [tab, setTab] = useState<'faq' | 'testimonial' | 'banner' | 'nav_item' | 'blog'>('faq');
+  const [tab, setTab] = useState<'nav_item' | 'faq' | 'testimonial' | 'banner' | 'blog'>('nav_item');
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [body, setBody] = useState('');
+  const [icon, setIcon] = useState('Sparkles');
+  const [showDesktop, setShowDesktop] = useState(true);
+  const [showMobile, setShowMobile] = useState(true);
+  const [editingCms, setEditingCms] = useState<CmsItem | null>(null);
 
   const { data: items = [] } = useQuery({
     queryKey: ['admin-cms', tab],
@@ -183,25 +337,100 @@ export const AdminCmsContentPage: React.FC = () => {
         : (await apiRequest<CmsItem[]>(`/admin/cms/${tab}?include_deleted=true`)).data,
   });
 
+  const refresh = async () => {
+    await qc.invalidateQueries({ queryKey: ['admin-cms', tab] });
+    await qc.invalidateQueries({ queryKey: ['bootstrap'] });
+  };
+
+  const uploadMediaForCms = async (file: File, onUrl: (url: string) => void) => {
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const base64 = String(reader.result || '').split(',')[1] || '';
+      try {
+        const { data } = await apiRequest<{ url: string }>('/admin/media/upload', {
+          method: 'POST',
+          body: JSON.stringify({ file_name: file.name, mime_type: file.type, base64_data: base64 }),
+        });
+        onUrl(data.url);
+        pushToast('Media uploaded');
+      } catch (err: unknown) {
+        pushToast(err instanceof Error ? err.message : 'Upload failed', 'error');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const createItem = async (e: React.FormEvent) => {
     e.preventDefault();
     if (tab === 'blog') {
-      await apiRequest('/admin/blog', { method: 'POST', body: JSON.stringify({ title, category: subtitle || 'Clinical Science', excerpt: body, content: `<p>${body}</p>` }) });
+      await apiRequest('/admin/blog', {
+        method: 'POST',
+        body: JSON.stringify({ title, category: subtitle || 'Clinical Science', excerpt: body, content: `<p>${body}</p>` }),
+      });
     } else {
-      await apiRequest(`/admin/cms/${tab}`, { method: 'POST', body: JSON.stringify({ title, subtitle, body }) });
+      await apiRequest(`/admin/cms/${tab}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          title,
+          subtitle,
+          body,
+          is_active: true,
+          meta: tab === 'nav_item' ? { icon, show_in_desktop: showDesktop, show_in_mobile: showMobile, mega: false } : { icon },
+        }),
+      });
     }
     setTitle('');
     setSubtitle('');
     setBody('');
-    await qc.invalidateQueries({ queryKey: ['admin-cms', tab] });
+    await refresh();
     pushToast('Content item created');
+  };
+
+  const saveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCms) return;
+    await apiRequest(`/admin/cms/${tab}/${editingCms.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        title: editingCms.title,
+        subtitle: editingCms.subtitle,
+        body: editingCms.body,
+        media_url: editingCms.media_url,
+        sort_order: editingCms.sort_order ?? 1,
+        is_active: Boolean(editingCms.is_active),
+        meta: editingCms.meta || {},
+      }),
+    });
+    setEditingCms(null);
+    await refresh();
+    pushToast('Updated item');
+  };
+
+  const toggleActive = async (item: CmsItem) => {
+    const next = !(item.is_active === true || item.is_active === 1);
+    await apiRequest(`/admin/cms/${tab}/${item.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ is_active: next }),
+    });
+    await refresh();
+    pushToast(next ? 'Visible on storefront' : 'Hidden from storefront');
   };
 
   return (
     <div className="space-y-6">
-      <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D]">CMS Content & Blog</h1>
+      <div>
+        <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D]">CMS Navigation, Banners &amp; Content</h1>
+        <p className="text-xs sm:text-sm text-[#4D5E57]">Control which links show in Desktop/Mobile menus, edit icons, upload images/videos, and toggle visibility.</p>
+      </div>
+
       <div className="flex flex-wrap gap-2">
-        {([['faq', 'FAQs'], ['testimonial', 'Testimonials'], ['banner', 'Banners'], ['nav_item', 'Navigation'], ['blog', 'Blog Posts']] as const).map(([k, lbl]) => (
+        {([
+          ['nav_item', 'Navigation Menu'],
+          ['faq', 'FAQs'],
+          ['testimonial', 'Testimonials'],
+          ['banner', 'Banners'],
+          ['blog', 'Blog Posts'],
+        ] as const).map(([k, lbl]) => (
           <button
             key={k}
             type="button"
@@ -215,32 +444,89 @@ export const AdminCmsContentPage: React.FC = () => {
         ))}
       </div>
 
-      <form onSubmit={createItem} className="rounded-2xl border border-[#E2D8C4] bg-white p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title / Question" className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
-        <input value={subtitle} onChange={(e) => setSubtitle(e.target.value)} placeholder="Subtitle / Category" className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
-        <input required value={body} onChange={(e) => setBody(e.target.value)} placeholder="Body / URL / Excerpt" className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
-        <button type="submit" className="sm:col-span-3 min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-full bg-[#0F241D] text-sm font-bold text-white cursor-pointer">
-          <Plus className="h-4 w-4" /> Create {tab}
+      <form onSubmit={createItem} className="rounded-2xl border border-[#E2D8C4] bg-white p-4 grid grid-cols-1 sm:grid-cols-4 gap-3">
+        <input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder={tab === 'nav_item' ? 'Menu Label (e.g. Track Order)' : 'Title / Question'} className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+        <input value={subtitle} onChange={(e) => setSubtitle(e.target.value)} placeholder={tab === 'nav_item' ? 'Tooltip / Subtitle' : 'Subtitle / Category'} className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+        <input required value={body} onChange={(e) => setBody(e.target.value)} placeholder={tab === 'nav_item' ? 'Link URL (e.g. /track-order)' : 'Body / URL / Excerpt'} className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+        <select value={icon} onChange={(e) => setIcon(e.target.value)} className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm bg-white">
+          {ICON_OPTIONS.map((ic) => <option key={ic} value={ic}>Icon: {ic}</option>)}
+        </select>
+        {tab === 'nav_item' && (
+          <div className="sm:col-span-4 flex flex-wrap gap-5 text-xs font-semibold">
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" checked={showDesktop} onChange={(e) => setShowDesktop(e.target.checked)} /> Show in Desktop Menu
+            </label>
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" checked={showMobile} onChange={(e) => setShowMobile(e.target.checked)} /> Show in Phone Menu
+            </label>
+          </div>
+        )}
+        <button type="submit" className="sm:col-span-4 min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-full bg-[#0F241D] text-sm font-bold text-white cursor-pointer">
+          <Plus className="h-4 w-4" /> Create {tab === 'nav_item' ? 'Menu Item' : tab}
         </button>
       </form>
 
       <div className="rounded-2xl border border-[#E2D8C4] bg-white divide-y divide-[#EFE7D8]">
         {items.map((item) => {
           const isDeleted = 'deleted_at' in item && Boolean(item.deleted_at);
+          const cms = item as CmsItem;
+          const isActive = cms.is_active === true || cms.is_active === 1;
+          const meta = (cms.meta || {}) as Record<string, unknown>;
           return (
-            <div key={item.id} className="p-4 flex items-center justify-between gap-4">
-              <div className="min-w-0">
-                <div className="font-bold text-[#0F241D] truncate">{item.title}</div>
-                <div className="text-xs text-[#4D5E57] truncate">{'subtitle' in item ? item.subtitle : (item as BlogPost).category}</div>
+            <div key={item.id} className="p-4 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                {Boolean(meta.icon) && (
+                  <span className="h-9 w-9 rounded-lg bg-[#EFE7D8] inline-flex items-center justify-center text-[#0F241D] shrink-0">
+                    <DynamicIcon name={String(meta.icon)} className="h-4 w-4" />
+                  </span>
+                )}
+                <div className="min-w-0">
+                  <div className="font-bold text-[#0F241D] truncate">{item.title}</div>
+                  <div className="text-xs text-[#4D5E57] truncate">
+                    {'subtitle' in item ? `${item.subtitle || ''} ${cms.body ? `• ${cms.body.slice(0, 60)}` : ''}` : (item as BlogPost).category}
+                  </div>
+                  {tab === 'nav_item' && (
+                    <div className="flex gap-1.5 mt-1">
+                      <span className="text-[10px] rounded bg-[#EFE7D8] px-2 py-0.5 font-semibold">
+                        Desktop: {meta.show_in_desktop !== false ? 'Shown' : 'Hidden'}
+                      </span>
+                      <span className="text-[10px] rounded bg-[#EFE7D8] px-2 py-0.5 font-semibold">
+                        Phone: {meta.show_in_mobile !== false ? 'Shown' : 'Hidden'}
+                      </span>
+                    </div>
+                  )}
+                </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
+                {tab !== 'blog' && !isDeleted && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => toggleActive(cms)}
+                      className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold cursor-pointer ${
+                        isActive ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-stone-100 text-stone-600 border border-stone-200'
+                      }`}
+                    >
+                      {isActive ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                      {isActive ? 'Shown' : 'Hidden'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingCms(cms)}
+                      aria-label={`Edit ${item.title}`}
+                      className="p-2 text-[#0F241D] hover:bg-[#EFE7D8] rounded-lg cursor-pointer"
+                    >
+                      <Edit2 className="h-4 w-4" />
+                    </button>
+                  </>
+                )}
                 {isDeleted && <Badge tone="danger">Trashed</Badge>}
                 {isDeleted && tab !== 'blog' ? (
                   <button
                     type="button"
                     onClick={async () => {
                       await apiRequest(`/admin/cms/${tab}/${item.id}/restore`, { method: 'POST' });
-                      await qc.invalidateQueries({ queryKey: ['admin-cms', tab] });
+                      await refresh();
                       pushToast('Restored');
                     }}
                     className="p-2 text-emerald-700 hover:bg-emerald-50 rounded-lg cursor-pointer"
@@ -252,7 +538,7 @@ export const AdminCmsContentPage: React.FC = () => {
                     type="button"
                     onClick={async () => {
                       await apiRequest(tab === 'blog' ? `/admin/blog/${item.id}` : `/admin/cms/${tab}/${item.id}`, { method: 'DELETE' });
-                      await qc.invalidateQueries({ queryKey: ['admin-cms', tab] });
+                      await refresh();
                       pushToast('Moved to trash');
                     }}
                     className="p-2 text-red-700 hover:bg-red-50 rounded-lg cursor-pointer"
@@ -265,6 +551,88 @@ export const AdminCmsContentPage: React.FC = () => {
           );
         })}
       </div>
+
+      {/* Edit CMS Item Modal */}
+      <Modal open={Boolean(editingCms)} onClose={() => setEditingCms(null)} title={`Edit ${tab}`}>
+        {editingCms && (
+          <form onSubmit={saveEdit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-semibold mb-1">Title / Label</label>
+              <input required value={editingCms.title} onChange={(e) => setEditingCms({ ...editingCms, title: e.target.value })} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Subtitle</label>
+              <input value={editingCms.subtitle || ''} onChange={(e) => setEditingCms({ ...editingCms, subtitle: e.target.value })} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">{tab === 'nav_item' ? 'Destination URL (/shop)' : 'Body / Link'}</label>
+              <textarea rows={2} value={editingCms.body || ''} onChange={(e) => setEditingCms({ ...editingCms, body: e.target.value })} className="w-full rounded-xl border border-[#D4CBB8] p-3 text-sm" />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Icon</label>
+                <select
+                  value={String((editingCms.meta as Record<string, unknown>)?.icon || 'Sparkles')}
+                  onChange={(e) => setEditingCms({ ...editingCms, meta: { ...(editingCms.meta || {}), icon: e.target.value } })}
+                  className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm bg-white"
+                >
+                  {ICON_OPTIONS.map((ic) => <option key={ic} value={ic}>{ic}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Sort Order</label>
+                <input type="number" value={editingCms.sort_order ?? 1} onChange={(e) => setEditingCms({ ...editingCms, sort_order: Number(e.target.value) })} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Image or Video URL</label>
+              <div className="flex gap-2">
+                <input value={editingCms.media_url || ''} onChange={(e) => setEditingCms({ ...editingCms, media_url: e.target.value })} className="flex-1 min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-xs" />
+                <label className="min-h-[40px] inline-flex items-center gap-1 rounded-full bg-[#EFE7D8] px-3 text-xs font-bold cursor-pointer">
+                  <Upload className="h-3.5 w-3.5" /> Upload
+                  <input type="file" accept="image/*,video/mp4,video/webm,video/ogg" className="hidden" onChange={(e) => e.target.files?.[0] && uploadMediaForCms(e.target.files[0], (url) => setEditingCms({ ...editingCms, media_url: url }))} />
+                </label>
+              </div>
+            </div>
+            {tab === 'nav_item' && (
+              <div className="flex flex-wrap gap-4 text-xs font-semibold">
+                <label className="inline-flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={(editingCms.meta as Record<string, unknown>)?.show_in_desktop !== false}
+                    onChange={(e) => setEditingCms({ ...editingCms, meta: { ...(editingCms.meta || {}), show_in_desktop: e.target.checked } })}
+                  />
+                  Show in Desktop Menu
+                </label>
+                <label className="inline-flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={(editingCms.meta as Record<string, unknown>)?.show_in_mobile !== false}
+                    onChange={(e) => setEditingCms({ ...editingCms, meta: { ...(editingCms.meta || {}), show_in_mobile: e.target.checked } })}
+                  />
+                  Show in Phone Menu
+                </label>
+                <label className="inline-flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={Boolean((editingCms.meta as Record<string, unknown>)?.mega)}
+                    onChange={(e) => setEditingCms({ ...editingCms, meta: { ...(editingCms.meta || {}), mega: e.target.checked } })}
+                  />
+                  Mega Menu Dropdown
+                </label>
+              </div>
+            )}
+            <label className="inline-flex items-center gap-2 text-xs font-semibold">
+              <input type="checkbox" checked={editingCms.is_active === true || editingCms.is_active === 1} onChange={(e) => setEditingCms({ ...editingCms, is_active: e.target.checked })} />
+              Active (Visible)
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setEditingCms(null)} className="min-h-[40px] rounded-full border border-[#D4CBB8] px-5 text-xs font-semibold">Cancel</button>
+              <button type="submit" className="min-h-[40px] rounded-full bg-[#0F241D] px-5 text-xs font-bold text-white cursor-pointer">Save Changes</button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 };
@@ -272,6 +640,7 @@ export const AdminCmsContentPage: React.FC = () => {
 export const AdminMediaPage: React.FC = () => {
   const qc = useQueryClient();
   const { pushToast } = useToast();
+  const [filter, setFilter] = useState<'all' | 'image' | 'video'>('all');
 
   const { data: assets = [] } = useQuery({
     queryKey: ['admin-media'],
@@ -290,7 +659,7 @@ export const AdminMediaPage: React.FC = () => {
           body: JSON.stringify({ file_name: file.name, mime_type: file.type, base64_data: base64 }),
         });
         await qc.invalidateQueries({ queryKey: ['admin-media'] });
-        pushToast('Media uploaded');
+        pushToast(file.type.startsWith('video/') ? 'Video uploaded' : 'Image uploaded');
       } catch (err: unknown) {
         pushToast(err instanceof Error ? err.message : 'Upload rejected', 'error');
       }
@@ -298,42 +667,89 @@ export const AdminMediaPage: React.FC = () => {
     reader.readAsDataURL(file);
   };
 
+  const filtered = assets.filter((a) => {
+    if (filter === 'image') return !a.mime_type.startsWith('video/');
+    if (filter === 'video') return a.mime_type.startsWith('video/');
+    return true;
+  });
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D]">Media Library</h1>
+        <div>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D]">Media Library (Images &amp; Videos)</h1>
+          <p className="text-xs sm:text-sm text-[#4D5E57]">Upload PNG, JPG, WebP, SVG images or MP4/WebM/OGG videos up to 25 MB.</p>
+        </div>
         <label className="min-h-[42px] inline-flex items-center gap-2 rounded-full bg-[#0F241D] px-5 text-xs sm:text-sm font-bold text-white cursor-pointer">
-          <Upload className="h-4 w-4" /> Upload Image (PNG/JPG/WebP)
-          <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={handleFile} className="hidden" />
+          <Upload className="h-4 w-4" /> Upload Image / Video
+          <input type="file" accept="image/png,image/jpeg,image/webp,image/avif,image/svg+xml,video/mp4,video/webm,video/ogg" onChange={handleFile} className="hidden" />
         </label>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-        {assets.map((a) => (
-          <div key={a.id} className="rounded-2xl border border-[#E2D8C4] bg-white p-3 space-y-2">
-            <img src={a.url} alt={a.file_name} className="aspect-square w-full object-cover rounded-xl bg-[#F4EFE6]" />
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="truncate font-semibold">{a.file_name}</span>
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    await apiRequest(`/admin/media/${a.id}`, { method: 'DELETE' });
-                    await qc.invalidateQueries({ queryKey: ['admin-media'] });
-                    pushToast('Asset deleted');
-                  } catch (err: unknown) {
-                    pushToast(err instanceof Error ? err.message : 'Delete blocked', 'error');
-                  }
-                }}
-                className="text-red-700 p-1 cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
+      <div className="flex gap-2">
+        {(['all', 'image', 'video'] as const).map((f) => (
+          <button
+            key={f}
+            type="button"
+            onClick={() => setFilter(f)}
+            className={`min-h-[34px] rounded-full px-4 text-xs font-bold capitalize cursor-pointer ${
+              filter === f ? 'bg-[#0F241D] text-white' : 'bg-white border border-[#D4CBB8] text-[#111D18]'
+            }`}
+          >
+            {f}
+          </button>
         ))}
-        {assets.length === 0 && (
-          <p className="col-span-full text-sm text-[#4D5E57]">No custom uploads yet. Upload PNG/JPG/WebP assets above.</p>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+        {filtered.map((a) => {
+          const isVid = a.mime_type?.startsWith('video/');
+          return (
+            <div key={a.id} className="rounded-2xl border border-[#E2D8C4] bg-white p-3 space-y-2">
+              {isVid ? (
+                <video src={a.url} controls playsInline className="aspect-square w-full object-cover rounded-xl bg-black" />
+              ) : (
+                <img src={a.url} alt={a.file_name} className="aspect-square w-full object-cover rounded-xl bg-[#F4EFE6]" />
+              )}
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="truncate font-semibold inline-flex items-center gap-1">
+                  {isVid && <Film className="h-3.5 w-3.5 text-[#9F5B2A] shrink-0" />}
+                  {a.file_name}
+                </span>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(a.url);
+                      pushToast('Asset URL copied');
+                    }}
+                    title="Copy URL"
+                    className="p-1 text-[#0F241D] hover:bg-[#EFE7D8] rounded cursor-pointer"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await apiRequest(`/admin/media/${a.id}`, { method: 'DELETE' });
+                        await qc.invalidateQueries({ queryKey: ['admin-media'] });
+                        pushToast('Asset deleted');
+                      } catch (err: unknown) {
+                        pushToast(err instanceof Error ? err.message : 'Delete blocked', 'error');
+                      }
+                    }}
+                    className="text-red-700 p-1 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+        {filtered.length === 0 && (
+          <p className="col-span-full text-sm text-[#4D5E57]">No assets in this filter yet. Upload images or videos above.</p>
         )}
       </div>
     </div>
@@ -367,7 +783,7 @@ export const AdminUsersPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D]">Admin Users & RBAC Roles</h1>
+      <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D]">Admin Users &amp; RBAC Roles</h1>
       <form onSubmit={provision} className="rounded-2xl border border-[#E2D8C4] bg-white p-4 grid grid-cols-1 sm:grid-cols-4 gap-3">
         <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Full Name" className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
         <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
@@ -407,6 +823,20 @@ export const AdminSettingsPage: React.FC = () => {
 
   const [form, setForm] = useState<Partial<StoreSettings> & { razorpay_key_secret?: string }>({});
 
+  const uploadBrandAsset = async (file: File, field: 'logo_url' | 'favicon_url') => {
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const base64 = String(reader.result || '').split(',')[1] || '';
+      const { data } = await apiRequest<{ url: string }>('/admin/media/upload', {
+        method: 'POST',
+        body: JSON.stringify({ file_name: file.name, mime_type: file.type, base64_data: base64 }),
+      });
+      setForm((prev) => ({ ...prev, [field]: data.url }));
+      pushToast('Brand asset uploaded — click Save Settings to apply');
+    };
+    reader.readAsDataURL(file);
+  };
+
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     await apiRequest('/admin/settings', { method: 'PATCH', body: JSON.stringify(form) });
@@ -419,16 +849,54 @@ export const AdminSettingsPage: React.FC = () => {
 
   return (
     <div className="space-y-6 max-w-2xl">
-      <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D]">Website & Gateway Settings</h1>
+      <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D]">Website, Branding &amp; Gateway Settings</h1>
       <form onSubmit={save} className="rounded-2xl border border-[#E2D8C4] bg-white p-6 space-y-4">
-        <div>
-          <label className="block text-xs font-semibold mb-1">Brand Name</label>
-          <input defaultValue={settings.brand_name} onChange={(e) => setForm({ ...form, brand_name: e.target.value })} className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-semibold mb-1">Brand Name</label>
+            <input defaultValue={settings.brand_name} onChange={(e) => setForm({ ...form, brand_name: e.target.value })} className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Tagline</label>
+            <input defaultValue={settings.tagline} onChange={(e) => setForm({ ...form, tagline: e.target.value })} className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+          </div>
         </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-semibold mb-1">Brand Logo Image URL</label>
+            <div className="flex gap-2">
+              <input value={form.logo_url ?? settings.logo_url ?? ''} onChange={(e) => setForm({ ...form, logo_url: e.target.value })} placeholder="https://... or upload" className="flex-1 min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-xs" />
+              <label className="min-h-[40px] inline-flex items-center gap-1 rounded-full bg-[#EFE7D8] px-3 text-xs font-bold cursor-pointer">
+                <Upload className="h-3.5 w-3.5" />
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && uploadBrandAsset(e.target.files[0], 'logo_url')} />
+              </label>
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Fallback Header Icon</label>
+            <select value={form.brand_icon ?? settings.brand_icon ?? 'Leaf'} onChange={(e) => setForm({ ...form, brand_icon: e.target.value })} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm bg-white">
+              {ICON_OPTIONS.map((ic) => <option key={ic} value={ic}>{ic}</option>)}
+            </select>
+          </div>
+        </div>
+
         <div>
           <label className="block text-xs font-semibold mb-1">Announcement Bar Text</label>
           <input defaultValue={settings.announcement_text} onChange={(e) => setForm({ ...form, announcement_text: e.target.value })} className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
         </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-semibold mb-1">Support Email</label>
+            <input defaultValue={settings.support_email} onChange={(e) => setForm({ ...form, support_email: e.target.value })} className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Support Phone</label>
+            <input defaultValue={settings.support_phone} onChange={(e) => setForm({ ...form, support_phone: e.target.value })} className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+          </div>
+        </div>
+
         <div>
           <label className="block text-xs font-semibold mb-1">Razorpay Key ID (Public)</label>
           <input defaultValue={settings.razorpay_key_id} onChange={(e) => setForm({ ...form, razorpay_key_id: e.target.value })} className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />

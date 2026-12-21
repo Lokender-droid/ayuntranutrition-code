@@ -9,7 +9,7 @@ interface CartContextValue {
   setDrawerOpen: (open: boolean) => void;
   loading: boolean;
   refreshCart: () => Promise<void>;
-  addItem: (productId: number, variantId?: number | null, quantity?: number) => Promise<void>;
+  addItem: (productId: number, variantId?: number | null, quantity?: number, addonIds?: string[]) => Promise<void>;
   updateItem: (itemKey: string, quantity: number) => Promise<void>;
   removeItem: (itemKey: string) => Promise<void>;
   applyCoupon: (code: string) => Promise<void>;
@@ -50,12 +50,22 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     refreshCart();
   }, [refreshCart]);
 
-  const addItem = async (productId: number, variantId: number | null = null, quantity = 1) => {
+  const addItem = async (
+    productId: number,
+    variantId: number | null = null,
+    quantity = 1,
+    addonIds: string[] = [],
+  ) => {
     setLoading(true);
     try {
       const { data } = await apiRequest<CartState>('/cart/items', {
         method: 'POST',
-        body: JSON.stringify({ product_id: productId, variant_id: variantId, quantity }),
+        body: JSON.stringify({
+          product_id: productId,
+          variant_id: variantId,
+          quantity,
+          addon_ids: addonIds,
+        }),
       });
       setCart(data);
       setDrawerOpen(true);
