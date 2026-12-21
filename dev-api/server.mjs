@@ -145,6 +145,11 @@ function serializeProduct(row, full = false) {
     out.seo_title = row.seo_title;
     out.seo_description = row.seo_description;
     out.supplement_facts = JSON.parse(row.supplement_facts_json || '[]');
+    out.faqs = JSON.parse(row.faqs_json || '[]');
+    out.detail_sections = JSON.parse(row.detail_sections_json || '[]');
+    out.reviews = db
+      .prepare('SELECT id, author_name, rating, title, comment, verified_purchase, created_at FROM product_reviews WHERE product_id = ? ORDER BY id DESC')
+      .all(row.id);
   }
   return out;
 }
@@ -208,7 +213,7 @@ function computeCartTotals(cart, state = '', paymentMethod = 'razorpay') {
       quantity: qty,
       line_total: lineSub,
       tax_rate_percent: taxRate,
-      image_url: imgs[0] || '',
+      image_url: variant?.image_url || imgs[0] || '',
     });
   }
 
@@ -1110,8 +1115,9 @@ const server = http.createServer(async (req, res) => {
           INSERT INTO products (
             name, slug, sku, short_description, description, regular_price, sale_price,
             stock_quantity, featured, status, images_json, category_ids_json, variants_json, addons_json,
+            faqs_json, detail_sections_json,
             tax_rate_percent, ingredients, dosage, lab_report_url, seo_title, seo_description, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
           name,
@@ -1128,6 +1134,8 @@ const server = http.createServer(async (req, res) => {
           JSON.stringify(body.category_ids || [1]),
           JSON.stringify(body.variants || []),
           JSON.stringify(body.addons || []),
+          JSON.stringify(body.faqs || []),
+          JSON.stringify(body.detail_sections || []),
           Number(body.tax_rate_percent || 18),
           sanitizeText(body.ingredients || ''),
           sanitizeText(body.dosage || ''),
@@ -1153,7 +1161,8 @@ const server = http.createServer(async (req, res) => {
         UPDATE products SET
           name = ?, short_description = ?, description = ?, regular_price = ?, sale_price = ?,
           stock_quantity = ?, featured = ?, status = ?, images_json = ?, category_ids_json = ?,
-          variants_json = ?, addons_json = ?, tax_rate_percent = ?, ingredients = ?, dosage = ?,
+          variants_json = ?, addons_json = ?, faqs_json = ?, detail_sections_json = ?,
+          tax_rate_percent = ?, ingredients = ?, dosage = ?,
           lab_report_url = ?, seo_title = ?, seo_description = ?, updated_at = ?
         WHERE id = ?
       `).run(
@@ -1169,6 +1178,8 @@ const server = http.createServer(async (req, res) => {
         body.category_ids ? JSON.stringify(body.category_ids) : existing.category_ids_json,
         body.variants ? JSON.stringify(body.variants) : existing.variants_json,
         body.addons ? JSON.stringify(body.addons) : existing.addons_json,
+        body.faqs ? JSON.stringify(body.faqs) : existing.faqs_json,
+        body.detail_sections ? JSON.stringify(body.detail_sections) : existing.detail_sections_json,
         body.tax_rate_percent !== undefined ? Number(body.tax_rate_percent) : existing.tax_rate_percent,
         body.ingredients !== undefined ? sanitizeText(body.ingredients) : existing.ingredients,
         body.dosage !== undefined ? sanitizeText(body.dosage) : existing.dosage,
@@ -1180,6 +1191,53 @@ const server = http.createServer(async (req, res) => {
       );
       logActivity(user, 'update', 'product', id, `Updated product #${id}`, ip);
       return ok(res, serializeProduct(db.prepare('SELECT * FROM products WHERE id = ?').get(id), true));
+    }
+
+    // Admin Product Reviews (Add / Delete per product from Backend)
+    const adminProdRevMatch = route.match(/^\/admin\/products\/(\d+)\/reviews$/);
+    if (adminProdRevMatch && req.method === 'POST') {
+      const user = requireCap(req, res, 'ayuntra_manage_products');
+      if (!user) return;
+      const pid = Number(adminProdRevMatch[1]);
+      const prod = db.prepare('SELECT id FROM products WHERE id = ? AND deleted_at IS NULL').get(pid);
+      if (!prod) return fail(res, 'product_not_found', 'Product not found.', 404);
+      const body = await readJson(req);
+      const rating = Math.min(5, Math.max(1, Math.round(Number(body.rating || 5))));
+      const authorName = sanitizeText(body.author_name || 'Verified Customer');
+      const title = sanitizeText(body.title || '');
+      const comment = sanitizeText(body.comment || '');
+      if (comment.length < 3) return fail(res, 'validation_error', 'Review comment required.', 422);
+      const verified = body.verified_purchase !== false ? 1 : 0;
+      db.prepare('INSERT INTO product_reviews (product_id, user_id, author_name, rating, title, comment, verified_purchase, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
+        pid,
+        null,
+        authorName,
+        rating,
+        title,
+        comment,
+        verified,
+        new Date().toISOString(),
+      );
+      const stats = db.prepare('SELECT AVG(rating) AS avg_r, COUNT(*) AS cnt FROM product_reviews WHERE product_id = ?').get(pid);
+      db.prepare('UPDATE products SET rating = ?, review_count = ? WHERE id = ?').run(Math.round(Number(stats.avg_r) * 10) / 10, stats.cnt, pid);
+      logActivity(user, 'create', 'product_review', pid, `Added review on product #${pid}`, ip);
+      return ok(res, db.prepare('SELECT id, author_name, rating, title, comment, verified_purchase, created_at FROM product_reviews WHERE product_id = ? ORDER BY id DESC').all(pid), undefined, 201);
+    }
+    const adminRevDelMatch = route.match(/^\/admin\/reviews\/(\d+)$/);
+    if (adminRevDelMatch && req.method === 'DELETE') {
+      const user = requireCap(req, res, 'ayuntra_manage_products');
+      if (!user) return;
+      const revId = Number(adminRevDelMatch[1]);
+      const existingRev = db.prepare('SELECT product_id FROM product_reviews WHERE id = ?').get(revId);
+      if (!existingRev) return fail(res, 'not_found', 'Review not found.', 404);
+      db.prepare('DELETE FROM product_reviews WHERE id = ?').run(revId);
+      const stats = db.prepare('SELECT COALESCE(AVG(rating), 4.8) AS avg_r, COUNT(*) AS cnt FROM product_reviews WHERE product_id = ?').get(existingRev.product_id);
+      db.prepare('UPDATE products SET rating = ?, review_count = ? WHERE id = ?').run(
+        stats.cnt > 0 ? Math.round(Number(stats.avg_r) * 10) / 10 : 4.8,
+        stats.cnt,
+        existingRev.product_id,
+      );
+      return ok(res, { id: revId, deleted: true });
     }
 
     if (adminProdMatch && req.method === 'DELETE') {

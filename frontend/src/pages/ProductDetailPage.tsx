@@ -1,8 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BellRing, CheckCircle2, FileCheck2, Heart, Minus, Plus, ShieldCheck, ShoppingBag, Star, Truck } from 'lucide-react';
-import { apiRequest, formatINR } from '../lib/api';
+import {
+  BellRing,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  FileCheck2,
+  Heart,
+  Minus,
+  Plus,
+  ShieldCheck,
+  ShoppingBag,
+  Star,
+  Truck,
+} from 'lucide-react';
+import { apiRequest, formatINR, parseShortDescriptionList } from '../lib/api';
 import { DynamicIcon } from '../lib/icons';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
@@ -11,6 +24,7 @@ import { useToast } from '../context/ToastContext';
 import { Breadcrumbs } from '../components/ui/Breadcrumbs';
 import { SeoHead } from '../components/ui/SeoHead';
 import { OptimizedImage } from '../components/ui/OptimizedImage';
+import { MediaDisplay } from '../components/ui/MediaDisplay';
 import { ProductCard } from '../components/ui/ProductCard';
 import type { Product, ProductReview } from '../types/commerce';
 
@@ -30,6 +44,8 @@ export const ProductDetailPage: React.FC = () => {
   const [notifyBusy, setNotifyBusy] = useState(false);
   const [reviewForm, setReviewForm] = useState({ rating: 5, title: '', comment: '' });
   const [reviewBusy, setReviewBusy] = useState(false);
+  const [openFaqId, setOpenFaqId] = useState<string | null>(null);
+  const [scienceTabIdx, setScienceTabIdx] = useState<Record<string, number>>({});
 
   const { data: product, isLoading } = useQuery({
     queryKey: ['product', slug],
@@ -75,6 +91,15 @@ export const ProductDetailPage: React.FC = () => {
   }
 
   const activeVariant = product.variants?.find((v) => v.id === selectedVariantId) || null;
+  const galleryImages = Array.from(
+    new Set([
+      ...(product.images || []),
+      ...((product.variants || []).map((v) => v.image_url).filter(Boolean) as string[]),
+    ]),
+  );
+  if (galleryImages.length === 0) {
+    galleryImages.push('/images/prod-ashwagandha.svg');
+  }
   const activeStockQty = activeVariant ? activeVariant.stock_qty : product.stock_quantity;
   const isAvailable = activeVariant
     ? activeVariant.in_stock && activeVariant.stock_qty > 0
@@ -87,6 +112,9 @@ export const ProductDetailPage: React.FC = () => {
   const activeRegular = (activeVariant ? activeVariant.regular_price : product.regular_price) + addonsUnitExtra;
   const isWishlisted = wishlistIds.includes(product.id);
   const reviews: ProductReview[] = product.reviews || [];
+  const shortBullets = parseShortDescriptionList(product.short_description);
+  const productFaqs = product.faqs || [];
+  const detailSections = product.detail_sections || [];
 
   const handleNotifyStock = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -172,20 +200,20 @@ export const ProductDetailPage: React.FC = () => {
           <div className="aspect-square overflow-hidden rounded-3xl border border-[#E2D8C4] bg-[#F4EFE6]">
             <OptimizedImage
               priority
-              src={product.images[activeImg] || '/images/prod-ashwagandha.svg'}
+              src={galleryImages[activeImg] || galleryImages[0]}
               alt={product.name}
               className="h-full w-full object-cover"
             />
           </div>
-          {product.images.length > 1 && (
-            <div className="flex gap-3 overflow-x-auto pb-1">
-              {product.images.map((img, i) => (
+          {galleryImages.length > 1 && (
+            <div className="grid grid-cols-4 sm:grid-cols-6 gap-2.5">
+              {galleryImages.map((img, i) => (
                 <button
-                  key={i}
+                  key={`${img}-${i}`}
                   type="button"
                   onClick={() => setActiveImg(i)}
-                  className={`h-20 w-20 rounded-xl overflow-hidden border-2 shrink-0 cursor-pointer ${
-                    i === activeImg ? 'border-[#0F241D]' : 'border-[#E2D8C4] opacity-75'
+                  className={`aspect-square rounded-xl overflow-hidden border-2 cursor-pointer transition-all ${
+                    i === activeImg ? 'border-[#0F241D] ring-1 ring-[#0F241D]' : 'border-[#E2D8C4] opacity-75 hover:opacity-100'
                   }`}
                 >
                   <img src={img} alt={`${product.name} view ${i + 1}`} className="h-full w-full object-cover" />
@@ -211,7 +239,18 @@ export const ProductDetailPage: React.FC = () => {
             {product.name}
           </h1>
 
-          <p className="text-sm sm:text-base text-[#4D5E57] leading-relaxed">{product.short_description}</p>
+          {shortBullets.length > 0 && (
+            <ul className="space-y-2 pt-1">
+              {shortBullets.map((line, i) => (
+                <li key={i} className="flex items-start gap-2.5 text-sm sm:text-base text-[#4D5E57] leading-relaxed">
+                  <span className="mt-0.5 h-5 w-5 rounded-full bg-emerald-100 text-[#0F241D] inline-flex items-center justify-center shrink-0">
+                    <Check className="h-3.5 w-3.5" />
+                  </span>
+                  <span>{line}</span>
+                </li>
+              ))}
+            </ul>
+          )}
 
           <div className="flex items-baseline gap-3">
             <span className="font-display text-3xl font-bold text-[#0F241D]">{formatINR(activePrice)}</span>
@@ -237,7 +276,13 @@ export const ProductDetailPage: React.FC = () => {
                       key={v.id}
                       type="button"
                       disabled={variantOos}
-                      onClick={() => setSelectedVariantId(v.id)}
+                      onClick={() => {
+                        setSelectedVariantId(v.id);
+                        if (v.image_url) {
+                          const vIdx = galleryImages.indexOf(v.image_url);
+                          if (vIdx >= 0) setActiveImg(vIdx);
+                        }
+                      }}
                       className={`min-h-[44px] rounded-xl border px-4 py-2 text-left text-xs sm:text-sm font-semibold transition-all ${
                         variantOos
                           ? 'border-[#E2D8C4] bg-[#F4EFE6] text-[#4D5E57]/60 opacity-60 cursor-not-allowed line-through'
@@ -390,54 +435,223 @@ export const ProductDetailPage: React.FC = () => {
           </div>
 
           {/* Clinical Details */}
-          <div className="rounded-2xl border border-[#E2D8C4] bg-white p-5 space-y-4">
-            {product.description && (
-              <div className="text-sm text-[#111D18] leading-relaxed" dangerouslySetInnerHTML={{ __html: product.description }} />
-            )}
-            {product.ingredients && (
-              <div>
-                <h2 className="text-xs font-bold uppercase tracking-wider text-[#9F5B2A]">Active Ingredients</h2>
-                <p className="text-sm text-[#4D5E57] mt-1">{product.ingredients}</p>
-              </div>
-            )}
-            {product.dosage && (
-              <div>
-                <h2 className="text-xs font-bold uppercase tracking-wider text-[#9F5B2A]">Suggested Protocol</h2>
-                <p className="text-sm text-[#4D5E57] mt-1">{product.dosage}</p>
-              </div>
-            )}
-            {product.supplement_facts && product.supplement_facts.length > 0 && (
-              <div>
-                <h2 className="text-xs font-bold uppercase tracking-wider text-[#9F5B2A] mb-2">Supplement Facts</h2>
-                <div className="rounded-xl border border-[#EFE7D8] overflow-hidden">
-                  <table className="w-full text-left text-xs sm:text-sm">
-                    <thead className="bg-[#FBF9F5] text-[#0F241D]">
-                      <tr>
-                        <th className="px-3 py-2 font-semibold">Active Compound</th>
-                        <th className="px-3 py-2 font-semibold text-right">Per Serving</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#EFE7D8]">
-                      {product.supplement_facts.map((f, i) => (
-                        <tr key={i}>
-                          <td className="px-3 py-2 text-[#111D18]">{f.nutrient}</td>
-                          <td className="px-3 py-2 text-right font-semibold text-[#0F241D]">{f.amount}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+          {(product.ingredients || product.dosage || (product.supplement_facts && product.supplement_facts.length > 0) || product.lab_report_url) && (
+            <div className="rounded-2xl border border-[#E2D8C4] bg-white p-5 space-y-4">
+              {product.ingredients && (
+                <div>
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-[#9F5B2A]">Active Ingredients</h2>
+                  <p className="text-sm text-[#4D5E57] mt-1">{product.ingredients}</p>
                 </div>
-              </div>
-            )}
-            {product.lab_report_url && (
-              <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#3B6E5C]">
-                <FileCheck2 className="h-4 w-4" />
-                <span>Batch COA Reference: {product.sku}-COA-2026</span>
-              </div>
-            )}
-          </div>
+              )}
+              {product.dosage && (
+                <div>
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-[#9F5B2A]">Suggested Protocol</h2>
+                  <p className="text-sm text-[#4D5E57] mt-1">{product.dosage}</p>
+                </div>
+              )}
+              {product.supplement_facts && product.supplement_facts.length > 0 && (
+                <div>
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-[#9F5B2A] mb-2">Supplement Facts</h2>
+                  <div className="rounded-xl border border-[#EFE7D8] overflow-hidden">
+                    <table className="w-full text-left text-xs sm:text-sm">
+                      <thead className="bg-[#FBF9F5] text-[#0F241D]">
+                        <tr>
+                          <th className="px-3 py-2 font-semibold">Active Compound</th>
+                          <th className="px-3 py-2 font-semibold text-right">Per Serving</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EFE7D8]">
+                        {product.supplement_facts.map((f, i) => (
+                          <tr key={i}>
+                            <td className="px-3 py-2 text-[#111D18]">{f.nutrient}</td>
+                            <td className="px-3 py-2 text-right font-semibold text-[#0F241D]">{f.amount}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+              {product.lab_report_url && (
+                <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#3B6E5C]">
+                  <FileCheck2 className="h-4 w-4" />
+                  <span>Batch COA Reference: {product.sku}-COA-2026</span>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
+
+      {/* Full Product Description */}
+      {product.description && product.description.trim() !== '' && (
+        <section className="mt-12 rounded-3xl border border-[#E2D8C4] bg-white p-6 sm:p-8 space-y-3">
+          <span className="text-xs font-bold uppercase tracking-widest text-[#9F5B2A]">Full Product Description</span>
+          <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D]">
+            About {product.name}
+          </h2>
+          {/<[a-z][\s\S]*>/i.test(product.description) ? (
+            <div className="prose prose-sm sm:prose-base max-w-none text-[#4D5E57] leading-relaxed" dangerouslySetInnerHTML={{ __html: product.description }} />
+          ) : (
+            <div className="space-y-3 text-sm sm:text-base text-[#4D5E57] leading-relaxed whitespace-pre-line">
+              {product.description}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Modular Clinical & A+ Product Showcase Sections (Screenshot Layouts) */}
+      {detailSections.length > 0 && (
+        <div className="mt-12 space-y-12">
+          {detailSections.map((sec) => {
+            if (sec.layout === 'science_stats') {
+              const tabs = sec.tabs || [];
+              const activeIdx = scienceTabIdx[sec.id] ?? 0;
+              const activeTab = tabs[activeIdx] || tabs[0];
+              return (
+                <section key={sec.id} className="rounded-3xl border border-[#E2D8C4] bg-white p-6 sm:p-10 space-y-6">
+                  {tabs.length > 1 && (
+                    <div className="flex flex-wrap justify-center gap-2">
+                      {tabs.map((t, tIdx) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => setScienceTabIdx((prev) => ({ ...prev, [sec.id]: tIdx }))}
+                          className={`min-h-[34px] rounded-full px-4 text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors ${
+                            tIdx === activeIdx
+                              ? 'bg-[#0F241D] text-white'
+                              : 'border border-[#D4CBB8] bg-white text-[#0F241D] hover:bg-[#EFE7D8]'
+                          }`}
+                        >
+                          {t.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="text-center space-y-1.5">
+                    <h2 className="font-display text-2xl sm:text-4xl font-bold text-[#0F241D]">{sec.title}</h2>
+                    {sec.subtitle && <p className="text-sm text-[#4D5E57] max-w-2xl mx-auto">{sec.subtitle}</p>}
+                  </div>
+
+                  {activeTab && (
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+                      <div className="lg:col-span-6 rounded-2xl border border-[#E2D8C4] bg-[#F4F8F6] p-4 flex items-center justify-center overflow-hidden">
+                        {activeTab.chart_image_url ? (
+                          <img src={activeTab.chart_image_url} alt={activeTab.label || sec.title} className="w-full h-full max-h-[340px] object-contain rounded-xl" />
+                        ) : sec.media_url ? (
+                          <MediaDisplay
+                            mediaType={sec.media_type || 'image'}
+                            imageUrl={sec.media_url}
+                            videoUrl={sec.media_url}
+                            alt={sec.title}
+                            className="w-full max-h-[340px] object-contain rounded-xl"
+                          />
+                        ) : (
+                          <div className="text-xs text-[#4D5E57] py-16">Upload chart or clinical proof visual in Admin</div>
+                        )}
+                      </div>
+                      <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        {(activeTab.stats || []).map((st, sIdx) => {
+                          const isDark = st.highlight || sIdx === 0;
+                          return (
+                            <div
+                              key={sIdx}
+                              className={`rounded-2xl p-5 flex flex-col justify-between min-h-[140px] ${
+                                isDark
+                                  ? 'bg-[#0F241D] text-white'
+                                  : 'bg-[#F4EFE6]/70 border border-[#E2D8C4] text-[#0F241D]'
+                              }`}
+                            >
+                              <div className="font-display text-3xl sm:text-4xl font-bold">{st.value}</div>
+                              <p className={`text-xs sm:text-sm mt-3 leading-snug ${isDark ? 'text-[#E2EAE6]' : 'text-[#4D5E57]'}`}>
+                                {st.label}
+                              </p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </section>
+              );
+            }
+
+            // split_media & ingredient_spotlight layouts
+            const mediaLeft = sec.media_position === 'left';
+            return (
+              <section key={sec.id} className="rounded-3xl border border-[#E2D8C4] bg-white p-6 sm:p-10">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+                  <div className={`lg:col-span-6 space-y-4 ${mediaLeft ? 'lg:order-2' : ''}`}>
+                    <h2 className="font-display text-2xl sm:text-4xl font-bold text-[#0F241D] leading-tight">
+                      {sec.title}
+                    </h2>
+                    {sec.pill_text && (
+                      <span className="inline-flex rounded-full bg-[#0F241D] px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-white">
+                        {sec.pill_text}
+                      </span>
+                    )}
+                    {sec.body && (
+                      <div className="space-y-3 text-sm sm:text-base text-[#4D5E57] leading-relaxed whitespace-pre-line">
+                        {sec.body}
+                      </div>
+                    )}
+                  </div>
+                  <div className={`lg:col-span-6 ${mediaLeft ? 'lg:order-1' : ''}`}>
+                    {sec.media_url && (
+                      <div className="overflow-hidden rounded-3xl border border-[#E2D8C4] bg-[#F4EFE6]">
+                        <MediaDisplay
+                          mediaType={sec.media_type === 'video' ? 'video' : 'image'}
+                          imageUrl={sec.media_url}
+                          videoUrl={sec.media_url}
+                          alt={sec.title}
+                          autoplay={false}
+                          muted={false}
+                          className="w-full aspect-[4/3] object-cover"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Per-Product FAQs Accordion */}
+      {productFaqs.length > 0 && (
+        <section className="mt-14 pt-10 border-t border-[#E2D8C4] space-y-5">
+          <div>
+            <span className="text-xs font-bold uppercase tracking-widest text-[#9F5B2A]">Formulation Questions</span>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D] mt-1">
+              Frequently Asked Questions — {product.name}
+            </h2>
+          </div>
+          <div className="rounded-2xl border border-[#E2D8C4] bg-white divide-y divide-[#EFE7D8]">
+            {productFaqs.map((faq) => {
+              const isOpen = openFaqId === faq.id;
+              return (
+                <div key={faq.id} className="p-4 sm:p-5">
+                  <button
+                    type="button"
+                    onClick={() => setOpenFaqId(isOpen ? null : faq.id)}
+                    className="w-full flex items-center justify-between gap-4 text-left font-semibold text-sm sm:text-base text-[#0F241D] cursor-pointer"
+                  >
+                    <span>{faq.question}</span>
+                    <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+                  </button>
+                  {isOpen && (
+                    <p className="mt-3 text-xs sm:text-sm text-[#4D5E57] leading-relaxed whitespace-pre-line">
+                      {faq.answer}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Verified Customer Reviews (EC-03) */}
       <section className="mt-14 pt-10 border-t border-[#E2D8C4] grid grid-cols-1 lg:grid-cols-12 gap-8">

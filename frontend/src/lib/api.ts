@@ -94,3 +94,16 @@ export function formatINR(amount: number): string {
     maximumFractionDigits: amount % 1 === 0 ? 0 : 2,
   }).format(amount);
 }
+
+/** Splits multi-line or bullet-separated short descriptions into crisp list points. */
+export function parseShortDescriptionList(raw?: string | null): string[] {
+  if (!raw) return [];
+  const trimmed = raw.trim();
+  if (!trimmed) return [];
+  const rawLines = trimmed.includes('\n')
+    ? trimmed.split(/\r?\n/)
+    : trimmed.split(/(?=[✓✔•])|(?:\s*[|]\s*)/);
+  return rawLines
+    .map((line) => line.replace(/^[\s✓✔•\-*]+/, '').trim())
+    .filter(Boolean);
+}

@@ -1,13 +1,20 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Edit2, Image as ImageIcon, Plus, RotateCcw, Search, Star, Trash2, Upload, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Edit2, Image as ImageIcon, Plus, RotateCcw, Search, Star, Trash2, Upload, X } from 'lucide-react';
 import { apiRequest, formatINR } from '../../lib/api';
 import { ICON_OPTIONS } from '../../lib/icons';
 import { useCategories } from '../../hooks/useBootstrap';
 import { useToast } from '../../context/ToastContext';
 import { Modal } from '../../components/ui/Modal';
 import { Badge } from '../../components/ui/Badge';
-import type { Product, ProductAddon, ProductVariant } from '../../types/commerce';
+import type {
+  Product,
+  ProductAddon,
+  ProductDetailSection,
+  ProductFaqItem,
+  ProductReview,
+  ProductVariant,
+} from '../../types/commerce';
 
 export const AdminProductsPage: React.FC = () => {
   const qc = useQueryClient();
@@ -21,6 +28,8 @@ export const AdminProductsPage: React.FC = () => {
   const [newImageUrl, setNewImageUrl] = useState('');
   const [showMediaPicker, setShowMediaPicker] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [newAdminReview, setNewAdminReview] = useState({ author_name: '', rating: 5, title: '', comment: '' });
+  const [savingReview, setSavingReview] = useState(false);
 
   const { data: products = [] } = useQuery({
     queryKey: ['admin-products', showTrash],
@@ -50,30 +59,60 @@ export const AdminProductsPage: React.FC = () => {
     await qc.invalidateQueries({ queryKey: ['product'] });
   };
 
+  const readFileAsBase64 = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
+      reader.onerror = () => reject(new Error('Failed to read file'));
+      reader.readAsDataURL(file);
+    });
+
   const handleUploadProductImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !editing) return;
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0 || !editing) return;
     setUploadingImage(true);
-    const reader = new FileReader();
-    reader.onload = async () => {
-      try {
-        const base64 = String(reader.result || '').split(',')[1] || '';
+    try {
+      const uploadedUrls: string[] = [];
+      for (const file of files) {
+        const base64 = await readFileAsBase64(file);
         const { data } = await apiRequest<{ id: number; url: string }>('/admin/media/upload', {
           method: 'POST',
           body: JSON.stringify({ file_name: file.name, mime_type: file.type, base64_data: base64 }),
         });
-        const current = editing.images || [];
-        setEditing({ ...editing, images: [data.url, ...current] });
-        await qc.invalidateQueries({ queryKey: ['admin-media'] });
-        pushToast('Image uploaded and set as primary');
-      } catch (err: unknown) {
-        pushToast(err instanceof Error ? err.message : 'Image upload failed', 'error');
-      } finally {
-        setUploadingImage(false);
-        e.target.value = '';
+        uploadedUrls.push(data.url);
       }
-    };
-    reader.readAsDataURL(file);
+      setEditing((prev) => {
+        if (!prev) return prev;
+        const current = prev.images || [];
+        return { ...prev, images: [...current, ...uploadedUrls] };
+      });
+      await qc.invalidateQueries({ queryKey: ['admin-media'] });
+      pushToast(`Uploaded ${uploadedUrls.length} image${uploadedUrls.length > 1 ? 's' : ''} to product gallery`);
+    } catch (err: unknown) {
+      pushToast(err instanceof Error ? err.message : 'Image upload failed', 'error');
+    } finally {
+      setUploadingImage(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleUploadVariantImage = async (idx: number, file: File) => {
+    if (!editing) return;
+    setUploadingImage(true);
+    try {
+      const base64 = await readFileAsBase64(file);
+      const { data } = await apiRequest<{ url: string }>('/admin/media/upload', {
+        method: 'POST',
+        body: JSON.stringify({ file_name: file.name, mime_type: file.type, base64_data: base64 }),
+      });
+      updateVariant(idx, { image_url: data.url });
+      await qc.invalidateQueries({ queryKey: ['admin-media'] });
+      pushToast('Variation image uploaded');
+    } catch (err: unknown) {
+      pushToast(err instanceof Error ? err.message : 'Variation image upload failed', 'error');
+    } finally {
+      setUploadingImage(false);
+    }
   };
 
   const addImageUrl = () => {
@@ -96,6 +135,15 @@ export const AdminProductsPage: React.FC = () => {
   const removeImageAt = (idx: number) => {
     if (!editing?.images) return;
     setEditing({ ...editing, images: editing.images.filter((_, i) => i !== idx) });
+  };
+
+  const moveImage = (idx: number, delta: number) => {
+    if (!editing?.images) return;
+    const target = idx + delta;
+    if (target < 0 || target >= editing.images.length) return;
+    const copy = [...editing.images];
+    [copy[idx], copy[target]] = [copy[target], copy[idx]];
+    setEditing({ ...editing, images: copy });
   };
 
   const addVariant = () => {
@@ -148,6 +196,135 @@ export const AdminProductsPage: React.FC = () => {
   const removeProductAddon = (idx: number) => {
     if (!editing?.addons) return;
     setEditing({ ...editing, addons: editing.addons.filter((_, i) => i !== idx) });
+  };
+
+  const addFaqItem = () => {
+    if (!editing) return;
+    const next: ProductFaqItem = {
+      id: `faq_${Date.now()}`,
+      question: 'How long does one pack last?',
+      answer: 'Each pack provides a full 30-day clinical daily serving.',
+    };
+    setEditing({ ...editing, faqs: [...(editing.faqs || []), next] });
+  };
+
+  const updateFaqItem = (idx: number, patch: Partial<ProductFaqItem>) => {
+    if (!editing?.faqs) return;
+    const copy = [...editing.faqs];
+    copy[idx] = { ...copy[idx], ...patch };
+    setEditing({ ...editing, faqs: copy });
+  };
+
+  const removeFaqItem = (idx: number) => {
+    if (!editing?.faqs) return;
+    setEditing({ ...editing, faqs: editing.faqs.filter((_, i) => i !== idx) });
+  };
+
+  const addDetailSection = (layout: ProductDetailSection['layout']) => {
+    if (!editing) return;
+    const base: ProductDetailSection =
+      layout === 'science_stats'
+        ? {
+            id: `sec_${Date.now()}`,
+            layout: 'science_stats',
+            title: 'Backed by Science. Proven by Results.',
+            subtitle: '',
+            tabs: [
+              {
+                id: `tab_${Date.now()}`,
+                label: 'CLINICAL STUDY',
+                chart_image_url: '',
+                stats: [
+                  { value: '70%', label: 'Reduction in Stress Levels', highlight: true },
+                  { value: '66%', label: 'Improvement in Sleep Quality', highlight: false },
+                  { value: '74%', label: 'Higher Daily Energy & Stamina', highlight: false },
+                  { value: '27.9%', label: 'Lower Cortisol Biomarkers', highlight: false },
+                ],
+              },
+            ],
+          }
+        : layout === 'ingredient_spotlight'
+          ? {
+              id: `sec_${Date.now()}`,
+              layout: 'ingredient_spotlight',
+              title: "What's Inside – And Why It Matters",
+              pill_text: 'CLINICAL STANDARDIZED EXTRACT',
+              body: 'Describe the core ingredient sourcing, standardization, and daily absorption benefit.',
+              media_type: 'image',
+              media_url: '/images/prod-ashwagandha.svg',
+              media_position: 'right',
+            }
+          : {
+              id: `sec_${Date.now()}`,
+              layout: 'split_media',
+              title: 'The Gold Standard Formulation',
+              body: 'Share clinical storytelling paragraphs explaining extraction purity, clean excipients, and daily routine.',
+              media_type: 'image',
+              media_url: '/images/prod-ashwagandha.svg',
+              media_position: 'right',
+            };
+    setEditing({ ...editing, detail_sections: [...(editing.detail_sections || []), base] });
+  };
+
+  const updateDetailSection = (idx: number, patch: Partial<ProductDetailSection>) => {
+    if (!editing?.detail_sections) return;
+    const copy = [...editing.detail_sections];
+    copy[idx] = { ...copy[idx], ...patch };
+    setEditing({ ...editing, detail_sections: copy });
+  };
+
+  const removeDetailSection = (idx: number) => {
+    if (!editing?.detail_sections) return;
+    setEditing({ ...editing, detail_sections: editing.detail_sections.filter((_, i) => i !== idx) });
+  };
+
+  const uploadDetailSectionMedia = async (file: File, onUrl: (url: string, isVid: boolean) => void) => {
+    setUploadingImage(true);
+    try {
+      const base64 = await readFileAsBase64(file);
+      const { data } = await apiRequest<{ url: string }>('/admin/media/upload', {
+        method: 'POST',
+        body: JSON.stringify({ file_name: file.name, mime_type: file.type, base64_data: base64 }),
+      });
+      onUrl(data.url, file.type.startsWith('video/'));
+      await qc.invalidateQueries({ queryKey: ['admin-media'] });
+      pushToast('Section media uploaded');
+    } catch (err: unknown) {
+      pushToast(err instanceof Error ? err.message : 'Media upload failed', 'error');
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const handleAddAdminReview = async () => {
+    if (!editing?.id || !newAdminReview.comment.trim()) return;
+    setSavingReview(true);
+    try {
+      const { data } = await apiRequest<ProductReview[]>(`/admin/products/${editing.id}/reviews`, {
+        method: 'POST',
+        body: JSON.stringify({ ...newAdminReview, verified_purchase: true }),
+      });
+      setEditing((prev) => (prev ? { ...prev, reviews: data } : prev));
+      setNewAdminReview({ author_name: '', rating: 5, title: '', comment: '' });
+      await refresh();
+      pushToast('Review added to product');
+    } catch (err: unknown) {
+      pushToast(err instanceof Error ? err.message : 'Failed to add review', 'error');
+    } finally {
+      setSavingReview(false);
+    }
+  };
+
+  const handleDeleteAdminReview = async (reviewId: number) => {
+    if (!editing?.id) return;
+    try {
+      await apiRequest(`/admin/reviews/${reviewId}`, { method: 'DELETE' });
+      setEditing((prev) => (prev ? { ...prev, reviews: (prev.reviews || []).filter((r) => r.id !== reviewId) } : prev));
+      await refresh();
+      pushToast('Review deleted');
+    } catch (err: unknown) {
+      pushToast(err instanceof Error ? err.message : 'Failed to delete review', 'error');
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -388,11 +565,24 @@ export const AdminProductsPage: React.FC = () => {
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold mb-1">Short Description</label>
+                <label className="block text-xs font-semibold mb-1">
+                  Short Description (Enter each point on a new line — displays as bullet list)
+                </label>
                 <textarea
-                  rows={2}
+                  rows={3}
                   value={editing.short_description || ''}
                   onChange={(e) => setEditing({ ...editing, short_description: e.target.value })}
+                  placeholder={'✓ First key benefit...\n✓ Second key benefit...\n✓ Third key benefit...'}
+                  className="w-full rounded-xl border border-[#D4CBB8] p-3 text-sm"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold mb-1">Full Product Description</label>
+                <textarea
+                  rows={4}
+                  value={editing.description || ''}
+                  onChange={(e) => setEditing({ ...editing, description: e.target.value })}
+                  placeholder="Write detailed overview, sourcing, clinical purity, and how the product works..."
                   className="w-full rounded-xl border border-[#D4CBB8] p-3 text-sm"
                 />
               </div>
@@ -473,7 +663,7 @@ export const AdminProductsPage: React.FC = () => {
                       value={v.label}
                       onChange={(e) => updateVariant(idx, { label: e.target.value })}
                       placeholder="Label (e.g. 60 Caps)"
-                      className="col-span-2 sm:col-span-5 min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                      className="col-span-2 sm:col-span-4 min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
                     />
                     <input
                       value={v.sku}
@@ -485,16 +675,43 @@ export const AdminProductsPage: React.FC = () => {
                       type="number"
                       value={v.price}
                       onChange={(e) => updateVariant(idx, { price: Number(e.target.value) })}
-                      placeholder="Price"
+                      placeholder="Price ₹"
+                      className="sm:col-span-2 min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                    />
+                    <input
+                      type="number"
+                      value={v.stock_qty ?? 0}
+                      onChange={(e) => updateVariant(idx, { stock_qty: Number(e.target.value), in_stock: Number(e.target.value) > 0 })}
+                      placeholder="Stock"
                       className="sm:col-span-2 min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
                     />
                     <button
                       type="button"
                       onClick={() => removeVariant(idx)}
-                      className="col-span-2 sm:col-span-2 text-xs font-semibold text-red-700 hover:underline cursor-pointer"
+                      className="sm:col-span-1 text-xs font-semibold text-red-700 hover:underline cursor-pointer"
                     >
-                      Remove
+                      Del
                     </button>
+                    <div className="col-span-2 sm:col-span-12 flex items-center gap-2 pt-1">
+                      {v.image_url && (
+                        <img src={v.image_url} alt={v.label} className="h-8 w-8 rounded-lg object-cover border border-[#E2D8C4] shrink-0" />
+                      )}
+                      <input
+                        value={v.image_url || ''}
+                        onChange={(e) => updateVariant(idx, { image_url: e.target.value })}
+                        placeholder="Variation image URL (optional — switches product photo on select)"
+                        className="flex-1 min-h-[34px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                      />
+                      <label className="min-h-[34px] inline-flex items-center gap-1 rounded-full bg-[#EFE7D8] px-3 text-xs font-bold text-[#0F241D] cursor-pointer shrink-0">
+                        <Upload className="h-3 w-3" /> Photo
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/avif,image/svg+xml"
+                          className="hidden"
+                          onChange={(e) => e.target.files?.[0] && handleUploadVariantImage(idx, e.target.files[0])}
+                        />
+                      </label>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -579,18 +796,19 @@ export const AdminProductsPage: React.FC = () => {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="text-xs font-bold uppercase tracking-wider text-[#9F5B2A]">
-                      Product Images &amp; Gallery
+                      Product Images &amp; Variation Gallery ({editing.images?.length || 0} photos)
                     </div>
                     <p className="text-[11px] text-[#4D5E57]">
-                      The first image is the primary storefront thumbnail.
+                      Upload primary image + 7–8+ variation/angle photos (select multiple files at once). First image is the main card photo.
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <label className="min-h-[36px] inline-flex items-center gap-1.5 rounded-full bg-[#0F241D] px-4 text-xs font-bold text-white cursor-pointer hover:bg-[#18352B]">
                       <Upload className="h-3.5 w-3.5" />
-                      <span>{uploadingImage ? 'Uploading...' : 'Upload Image'}</span>
+                      <span>{uploadingImage ? 'Uploading...' : 'Upload Images (Multi-Select)'}</span>
                       <input
                         type="file"
+                        multiple
                         accept="image/png,image/jpeg,image/webp,image/avif,image/svg+xml"
                         onChange={handleUploadProductImage}
                         disabled={uploadingImage}
@@ -622,19 +840,29 @@ export const AdminProductsPage: React.FC = () => {
                         alt={`Product preview ${idx + 1}`}
                         className="aspect-square w-full rounded-lg object-cover bg-[#F4EFE6]"
                       />
-                      {idx === 0 ? (
-                        <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-[#0F241D]">
-                          <Star className="h-3 w-3 fill-[#C9933B] text-[#C9933B]" /> Primary
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setPrimaryImage(idx)}
-                          className="mt-1 text-[10px] font-semibold text-[#9F5B2A] hover:underline cursor-pointer"
-                        >
-                          Make Primary
-                        </button>
-                      )}
+                      <div className="mt-1 flex items-center justify-between gap-1">
+                        {idx === 0 ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#0F241D]">
+                            <Star className="h-3 w-3 fill-[#C9933B] text-[#C9933B]" /> Primary
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setPrimaryImage(idx)}
+                            className="text-[10px] font-semibold text-[#9F5B2A] hover:underline cursor-pointer"
+                          >
+                            Make Primary
+                          </button>
+                        )}
+                        <div className="inline-flex items-center gap-0.5">
+                          <button type="button" onClick={() => moveImage(idx, -1)} disabled={idx === 0} aria-label="Move left" className="p-0.5 rounded hover:bg-[#EFE7D8] disabled:opacity-30 cursor-pointer">
+                            <ArrowLeft className="h-3 w-3" />
+                          </button>
+                          <button type="button" onClick={() => moveImage(idx, 1)} disabled={idx === (editing.images?.length || 1) - 1} aria-label="Move right" className="p-0.5 rounded hover:bg-[#EFE7D8] disabled:opacity-30 cursor-pointer">
+                            <ArrowRight className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </div>
                       <button
                         type="button"
                         onClick={() => removeImageAt(idx)}
@@ -696,6 +924,290 @@ export const AdminProductsPage: React.FC = () => {
                   </button>
                 </div>
               </div>
+
+              {/* Clinical Showcase Sections (Story Split Img/Video, Science Stats Chart, What's Inside Spotlight) */}
+              <div className="sm:col-span-2 rounded-2xl border border-[#E2D8C4] bg-[#FBF9F5] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold uppercase tracking-wider text-[#9F5B2A]">
+                      Product Showcase Sections ({editing.detail_sections?.length || 0})
+                    </div>
+                    <p className="text-[11px] text-[#4D5E57]">
+                      Add Story Split (Image/Video), Science Stats + Chart, and What&apos;s Inside sections for this product page.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button type="button" onClick={() => addDetailSection('split_media')} className="min-h-[30px] rounded-full bg-[#EFE7D8] px-3 text-[11px] font-bold text-[#0F241D] cursor-pointer">
+                      + Story (Img/Vid)
+                    </button>
+                    <button type="button" onClick={() => addDetailSection('science_stats')} className="min-h-[30px] rounded-full bg-[#EFE7D8] px-3 text-[11px] font-bold text-[#0F241D] cursor-pointer">
+                      + Science &amp; Stats
+                    </button>
+                    <button type="button" onClick={() => addDetailSection('ingredient_spotlight')} className="min-h-[30px] rounded-full bg-[#EFE7D8] px-3 text-[11px] font-bold text-[#0F241D] cursor-pointer">
+                      + Ingredient Spotlight
+                    </button>
+                  </div>
+                </div>
+
+                {(editing.detail_sections || []).map((sec, sIdx) => (
+                  <div key={sec.id} className="rounded-xl border border-[#E2D8C4] bg-white p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wider text-[#0F241D]">
+                        {sec.layout === 'science_stats' ? 'Science & Stats Block' : sec.layout === 'ingredient_spotlight' ? "What's Inside Spotlight" : 'Story Split (Image / Video)'}
+                      </span>
+                      <button type="button" onClick={() => removeDetailSection(sIdx)} className="text-xs font-semibold text-red-700 hover:underline cursor-pointer">
+                        Remove Section
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <input
+                        value={sec.title}
+                        onChange={(e) => updateDetailSection(sIdx, { title: e.target.value })}
+                        placeholder="Section Heading"
+                        className="sm:col-span-2 min-h-[38px] rounded-lg border border-[#D4CBB8] px-3 text-xs font-semibold"
+                      />
+
+                      {sec.layout !== 'science_stats' ? (
+                        <>
+                          {sec.layout === 'ingredient_spotlight' && (
+                            <input
+                              value={sec.pill_text || ''}
+                              onChange={(e) => updateDetailSection(sIdx, { pill_text: e.target.value })}
+                              placeholder="Green Pill Badge (e.g. KSM-66 ASHWAGANDHA 600MG)"
+                              className="min-h-[36px] rounded-lg border border-[#D4CBB8] px-3 text-xs"
+                            />
+                          )}
+                          <select
+                            value={sec.media_position || 'right'}
+                            onChange={(e) => updateDetailSection(sIdx, { media_position: e.target.value as 'left' | 'right' })}
+                            className="min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs bg-white"
+                          >
+                            <option value="right">Media on Right</option>
+                            <option value="left">Media on Left</option>
+                          </select>
+                          <textarea
+                            rows={3}
+                            value={sec.body || ''}
+                            onChange={(e) => updateDetailSection(sIdx, { body: e.target.value })}
+                            placeholder="Write section paragraphs..."
+                            className="sm:col-span-2 rounded-lg border border-[#D4CBB8] p-2.5 text-xs"
+                          />
+                          <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
+                            <select
+                              value={sec.media_type || 'image'}
+                              onChange={(e) => updateDetailSection(sIdx, { media_type: e.target.value as 'image' | 'video' })}
+                              className="min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs bg-white"
+                            >
+                              <option value="image">Image</option>
+                              <option value="video">Video</option>
+                            </select>
+                            <input
+                              value={sec.media_url || ''}
+                              onChange={(e) => updateDetailSection(sIdx, { media_url: e.target.value })}
+                              placeholder="Paste Image/Video URL or upload"
+                              className="flex-1 min-h-[36px] rounded-lg border border-[#D4CBB8] px-3 text-xs"
+                            />
+                            <label className="min-h-[36px] inline-flex items-center gap-1 rounded-full bg-[#EFE7D8] px-3 text-xs font-bold text-[#0F241D] cursor-pointer">
+                              <Upload className="h-3.5 w-3.5" /> Upload
+                              <input
+                                type="file"
+                                accept="image/*,video/mp4,video/webm,video/ogg"
+                                className="hidden"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f) {
+                                    uploadDetailSectionMedia(f, (url, isVid) =>
+                                      updateDetailSection(sIdx, { media_url: url, media_type: isVid ? 'video' : 'image' }),
+                                    );
+                                  }
+                                }}
+                              />
+                            </label>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="sm:col-span-2 space-y-2.5">
+                          {(sec.tabs || []).map((tab, tIdx) => (
+                            <div key={tab.id} className="rounded-lg border border-[#EFE7D8] bg-[#FBF9F5] p-2.5 space-y-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <input
+                                  value={tab.label}
+                                  onChange={(e) => {
+                                    const nextTabs = [...(sec.tabs || [])];
+                                    nextTabs[tIdx] = { ...nextTabs[tIdx], label: e.target.value };
+                                    updateDetailSection(sIdx, { tabs: nextTabs });
+                                  }}
+                                  placeholder="Tab Label (e.g. ASHWAGANDHA)"
+                                  className="min-h-[34px] w-44 rounded-lg border border-[#D4CBB8] bg-white px-2.5 text-xs font-bold"
+                                />
+                                <input
+                                  value={tab.chart_image_url || ''}
+                                  onChange={(e) => {
+                                    const nextTabs = [...(sec.tabs || [])];
+                                    nextTabs[tIdx] = { ...nextTabs[tIdx], chart_image_url: e.target.value };
+                                    updateDetailSection(sIdx, { tabs: nextTabs });
+                                  }}
+                                  placeholder="Chart Image URL"
+                                  className="flex-1 min-h-[34px] rounded-lg border border-[#D4CBB8] bg-white px-2.5 text-xs"
+                                />
+                                <label className="min-h-[34px] inline-flex items-center gap-1 rounded-full bg-[#EFE7D8] px-3 text-xs font-bold cursor-pointer">
+                                  <Upload className="h-3 w-3" /> Chart
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      if (f) {
+                                        uploadDetailSectionMedia(f, (url) => {
+                                          const nextTabs = [...(sec.tabs || [])];
+                                          nextTabs[tIdx] = { ...nextTabs[tIdx], chart_image_url: url };
+                                          updateDetailSection(sIdx, { tabs: nextTabs });
+                                        });
+                                      }
+                                    }}
+                                  />
+                                </label>
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                {tab.stats.map((st, kIdx) => (
+                                  <div key={kIdx} className="flex items-center gap-1.5 bg-white rounded-lg border border-[#E2D8C4] p-1.5">
+                                    <input
+                                      value={st.value}
+                                      onChange={(e) => {
+                                        const nextTabs = [...(sec.tabs || [])];
+                                        const nextStats = [...nextTabs[tIdx].stats];
+                                        nextStats[kIdx] = { ...nextStats[kIdx], value: e.target.value };
+                                        nextTabs[tIdx] = { ...nextTabs[tIdx], stats: nextStats };
+                                        updateDetailSection(sIdx, { tabs: nextTabs });
+                                      }}
+                                      placeholder="70%"
+                                      className="w-16 min-h-[32px] rounded border border-[#D4CBB8] px-2 text-xs font-bold"
+                                    />
+                                    <input
+                                      value={st.label}
+                                      onChange={(e) => {
+                                        const nextTabs = [...(sec.tabs || [])];
+                                        const nextStats = [...nextTabs[tIdx].stats];
+                                        nextStats[kIdx] = { ...nextStats[kIdx], label: e.target.value };
+                                        nextTabs[tIdx] = { ...nextTabs[tIdx], stats: nextStats };
+                                        updateDetailSection(sIdx, { tabs: nextTabs });
+                                      }}
+                                      placeholder="Metric description"
+                                      className="flex-1 min-h-[32px] rounded border border-[#D4CBB8] px-2 text-xs"
+                                    />
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Per-Product FAQs */}
+              <div className="sm:col-span-2 rounded-2xl border border-[#E2D8C4] bg-[#FBF9F5] p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold uppercase tracking-wider text-[#9F5B2A]">
+                      Product-Specific FAQs ({editing.faqs?.length || 0})
+                    </div>
+                    <p className="text-[11px] text-[#4D5E57]">
+                      Displayed cleanly in the FAQ accordion on this product&apos;s page.
+                    </p>
+                  </div>
+                  <button type="button" onClick={addFaqItem} className="min-h-[32px] inline-flex items-center gap-1 rounded-full bg-[#EFE7D8] px-3 text-xs font-bold text-[#0F241D] cursor-pointer">
+                    <Plus className="h-3.5 w-3.5" /> Add FAQ
+                  </button>
+                </div>
+                {(editing.faqs || []).map((faq, fIdx) => (
+                  <div key={faq.id} className="rounded-xl bg-white border border-[#E2D8C4] p-2.5 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <input
+                        value={faq.question}
+                        onChange={(e) => updateFaqItem(fIdx, { question: e.target.value })}
+                        placeholder="Question"
+                        className="flex-1 min-h-[34px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs font-semibold"
+                      />
+                      <button type="button" onClick={() => removeFaqItem(fIdx)} className="text-xs font-semibold text-red-700 hover:underline cursor-pointer">
+                        Del
+                      </button>
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={faq.answer}
+                      onChange={(e) => updateFaqItem(fIdx, { answer: e.target.value })}
+                      placeholder="Answer"
+                      className="w-full rounded-lg border border-[#D4CBB8] p-2 text-xs"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              {/* Per-Product Reviews Manager */}
+              {editing.id && (
+                <div className="sm:col-span-2 rounded-2xl border border-[#E2D8C4] bg-[#FBF9F5] p-4 space-y-3">
+                  <div className="text-xs font-bold uppercase tracking-wider text-[#9F5B2A]">
+                    Product Reviews ({editing.reviews?.length || 0})
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                    <input
+                      value={newAdminReview.author_name}
+                      onChange={(e) => setNewAdminReview((r) => ({ ...r, author_name: e.target.value }))}
+                      placeholder="Customer Name"
+                      className="sm:col-span-4 min-h-[36px] rounded-lg border border-[#D4CBB8] bg-white px-2.5 text-xs"
+                    />
+                    <select
+                      value={newAdminReview.rating}
+                      onChange={(e) => setNewAdminReview((r) => ({ ...r, rating: Number(e.target.value) }))}
+                      className="sm:col-span-3 min-h-[36px] rounded-lg border border-[#D4CBB8] bg-white px-2 text-xs"
+                    >
+                      {[5, 4, 3, 2, 1].map((n) => (
+                        <option key={n} value={n}>{n} Stars</option>
+                      ))}
+                    </select>
+                    <input
+                      value={newAdminReview.title}
+                      onChange={(e) => setNewAdminReview((r) => ({ ...r, title: e.target.value }))}
+                      placeholder="Headline"
+                      className="sm:col-span-5 min-h-[36px] rounded-lg border border-[#D4CBB8] bg-white px-2.5 text-xs"
+                    />
+                    <input
+                      value={newAdminReview.comment}
+                      onChange={(e) => setNewAdminReview((r) => ({ ...r, comment: e.target.value }))}
+                      placeholder="Review feedback comment..."
+                      className="sm:col-span-9 min-h-[36px] rounded-lg border border-[#D4CBB8] bg-white px-2.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingReview || !newAdminReview.comment.trim()}
+                      onClick={handleAddAdminReview}
+                      className="sm:col-span-3 min-h-[36px] rounded-full bg-[#0F241D] text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                    >
+                      {savingReview ? 'Adding...' : '+ Add Review'}
+                    </button>
+                  </div>
+                  {(editing.reviews || []).length > 0 && (
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                      {(editing.reviews || []).map((rev) => (
+                        <div key={rev.id} className="flex items-center justify-between gap-2 rounded-lg bg-white border border-[#E2D8C4] px-3 py-2 text-xs">
+                          <div className="min-w-0">
+                            <span className="font-bold text-[#0F241D]">{rev.author_name}</span> ({rev.rating}★)
+                            {rev.title ? ` — ${rev.title}` : ''}: <span className="text-[#4D5E57]">{rev.comment}</span>
+                          </div>
+                          <button type="button" onClick={() => handleDeleteAdminReview(rev.id)} className="text-red-700 font-semibold shrink-0 hover:underline cursor-pointer">
+                            Delete
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="flex justify-end gap-2 pt-2">

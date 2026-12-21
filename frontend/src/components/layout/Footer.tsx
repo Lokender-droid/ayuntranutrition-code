@@ -32,14 +32,17 @@ export const Footer: React.FC = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-8 lg:gap-10">
           {/* Brand & Newsletter */}
           <div className="lg:col-span-4 space-y-4">
-            <div className="flex items-center gap-2.5">
-              <span className="h-9 w-9 rounded-xl bg-[#C9933B] text-[#0F241D] font-display font-bold text-lg inline-flex items-center justify-center">
-                A
-              </span>
-              <span className="font-display text-xl font-bold tracking-tight">
-                {bootstrap?.settings?.brand_name || 'Ayuntra Nutrition'}
-              </span>
-            </div>
+            {(() => {
+              const s = bootstrap?.settings;
+              const fLogo = (s?.logo_url || '').trim();
+              const fBrand = s ? (s.brand_name || '').trim() : 'Ayuntra Nutrition';
+              if (fLogo) {
+                return <img src={fLogo} alt={fBrand || 'Website Logo'} className="h-10 w-auto max-w-[200px] object-contain" />;
+              }
+              return fBrand ? (
+                <span className="font-display text-xl font-bold tracking-tight block">{fBrand}</span>
+              ) : null;
+            })()}
             <p className="text-sm text-[#BFD4CB] leading-relaxed max-w-sm">
               Clinical Ayurveda formulated with NABL-verified extracts, transparent labels, and zero fillers. Crafted in GMP-certified Indian facilities.
             </p>

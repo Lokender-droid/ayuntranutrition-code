@@ -37,6 +37,7 @@ export interface ProductVariant {
   label: string;
   price: number;
   regular_price: number;
+  image_url?: string;
   in_stock: boolean;
   stock_qty: number;
 }
@@ -55,6 +56,38 @@ export interface SupplementFact {
   nutrient: string;
   amount: string;
   dv: string;
+}
+
+export interface ProductFaqItem {
+  id: string;
+  question: string;
+  answer: string;
+}
+
+export interface ProductScienceStat {
+  value: string;
+  label: string;
+  highlight?: boolean;
+}
+
+export interface ProductScienceTab {
+  id: string;
+  label: string;
+  chart_image_url?: string;
+  stats: ProductScienceStat[];
+}
+
+export interface ProductDetailSection {
+  id: string;
+  layout: 'split_media' | 'science_stats' | 'ingredient_spotlight';
+  title: string;
+  subtitle?: string;
+  pill_text?: string;
+  body?: string;
+  media_type?: 'image' | 'video';
+  media_url?: string;
+  media_position?: 'right' | 'left';
+  tabs?: ProductScienceTab[];
 }
 
 export interface ProductReview {
@@ -95,6 +128,8 @@ export interface Product {
   seo_title?: string;
   seo_description?: string;
   supplement_facts?: SupplementFact[];
+  faqs?: ProductFaqItem[];
+  detail_sections?: ProductDetailSection[];
   related?: Product[];
   reviews?: ProductReview[];
   deleted_at?: string | null;

@@ -17,7 +17,6 @@ import { apiRequest } from '../../lib/api';
 import { useToast } from '../../context/ToastContext';
 import { Modal } from '../../components/ui/Modal';
 import { MediaDisplay } from '../../components/ui/MediaDisplay';
-import { DynamicIcon, ICON_OPTIONS } from '../../lib/icons';
 import type { HomepageSection, SectionAddonBlock } from '../../types/commerce';
 
 const SECTION_TEMPLATES = [
@@ -60,9 +59,8 @@ export const HomepageBuilderPage: React.FC = () => {
         title: label,
         content: {
           badge: 'NEW SECTION',
-          icon: 'Sparkles',
           heading: `${label} Headline`,
-          description: 'Customize heading, description, image or video media, icons, and CTA.',
+          description: 'Customize heading, description, image or video media, and CTA.',
           cta_primary_label: 'Explore Now',
           cta_primary_url: '/shop',
           media_type: 'image',
@@ -146,7 +144,7 @@ export const HomepageBuilderPage: React.FC = () => {
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D]">Visual Homepage Builder</h1>
           <p className="text-xs sm:text-sm text-[#4D5E57]">
-            Add sections, upload Image or Video media, pick icons, add extra block cards, preview, and publish live.
+            Add sections, upload Image or Video media, add extra block cards, preview, and publish live.
           </p>
         </div>
 
@@ -352,7 +350,6 @@ const SectionInspector: React.FC<{
       title: 'Highlight Card',
       description: 'Describe this highlight or feature.',
       badge: 'CLINICAL FACT',
-      icon: 'Sparkles',
       media_type: 'none',
       media_url: '',
       cta_label: 'Explore',
@@ -399,23 +396,6 @@ const SectionInspector: React.FC<{
         <div>
           <label className="block text-xs font-semibold mb-1">Badge Text</label>
           <input value={content.badge || ''} onChange={(e) => setContent({ ...content, badge: e.target.value })} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
-        </div>
-        <div>
-          <label className="block text-xs font-semibold mb-1">Section Icon</label>
-          <div className="flex items-center gap-2">
-            <span className="h-10 w-10 rounded-xl bg-[#EFE7D8] inline-flex items-center justify-center text-[#0F241D] shrink-0">
-              <DynamicIcon name={content.icon || 'Sparkles'} className="h-4 w-4" />
-            </span>
-            <select
-              value={content.icon || 'Sparkles'}
-              onChange={(e) => setContent({ ...content, icon: e.target.value })}
-              className="flex-1 min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm bg-white"
-            >
-              {ICON_OPTIONS.map((ic) => (
-                <option key={ic} value={ic}>{ic}</option>
-              ))}
-            </select>
-          </div>
         </div>
         <div>
           <label className="block text-xs font-semibold mb-1">Background Color</label>
@@ -606,17 +586,8 @@ const SectionInspector: React.FC<{
                 value={addon.title}
                 onChange={(e) => updateAddon(idx, { title: e.target.value })}
                 placeholder="Card Title"
-                className="min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                className="sm:col-span-2 min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
               />
-              <select
-                value={addon.icon || 'Sparkles'}
-                onChange={(e) => updateAddon(idx, { icon: e.target.value })}
-                className="min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs bg-white"
-              >
-                {ICON_OPTIONS.map((ic) => (
-                  <option key={ic} value={ic}>Icon: {ic}</option>
-                ))}
-              </select>
               <input
                 value={addon.description || ''}
                 onChange={(e) => updateAddon(idx, { description: e.target.value })}

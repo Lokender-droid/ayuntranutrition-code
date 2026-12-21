@@ -80,6 +80,16 @@ final class Ayuntra_Catalog_API extends Ayuntra_REST_Controller {
             'callback'            => [$this, 'admin_bulk_delete_products'],
             'permission_callback' => fn() => $this->require_capability('ayuntra_manage_products'),
         ]);
+        register_rest_route($this->namespace, '/admin/products/(?P<id>\d+)/reviews', [
+            'methods'             => WP_REST_Server::CREATABLE,
+            'callback'            => [$this, 'admin_create_review'],
+            'permission_callback' => fn() => $this->require_capability('ayuntra_manage_products'),
+        ]);
+        register_rest_route($this->namespace, '/admin/reviews/(?P<id>\d+)', [
+            'methods'             => WP_REST_Server::DELETABLE,
+            'callback'            => [$this, 'admin_delete_review'],
+            'permission_callback' => fn() => $this->require_capability('ayuntra_manage_products'),
+        ]);
 
         // Admin Category CRUD
         register_rest_route($this->namespace, '/admin/categories', [
@@ -274,6 +284,47 @@ final class Ayuntra_Catalog_API extends Ayuntra_REST_Controller {
             'created_at' => current_time('mysql'),
         ]);
         return $this->ok(['subscribed' => true, 'email' => $email], [], 201);
+    }
+
+    public function admin_create_review(WP_REST_Request $request): WP_REST_Response {
+        $product_id = (int) $request->get_param('id');
+        $body = (array) $request->get_json_params();
+        $rating = max(1, min(5, (int) ($body['rating'] ?? 5)));
+        $author_name = sanitize_text_field((string) ($body['author_name'] ?? 'Verified Customer'));
+        $title = sanitize_text_field((string) ($body['title'] ?? ''));
+        $comment = sanitize_textarea_field((string) ($body['comment'] ?? ''));
+        if (mb_strlen($comment) < 3) {
+            return $this->fail('validation_error', 'Review comment required.', 422);
+        }
+        $verified = !array_key_exists('verified_purchase', $body) || !empty($body['verified_purchase']);
+        $comment_id = wp_insert_comment([
+            'comment_post_ID'      => $product_id,
+            'comment_author'       => $author_name,
+            'comment_author_email' => 'verified@ayuntranutrition.com',
+            'comment_content'      => $comment,
+            'comment_type'         => 'review',
+            'comment_approved'     => 1,
+        ]);
+        if (!$comment_id || is_wp_error($comment_id)) {
+            return $this->fail('review_failed', 'Could not save review.', 500);
+        }
+        update_comment_meta((int) $comment_id, 'rating', $rating);
+        update_comment_meta((int) $comment_id, '_ayuntra_review_title', $title);
+        update_comment_meta((int) $comment_id, 'verified', $verified ? 1 : 0);
+        if (class_exists('WC_Comments')) {
+            WC_Comments::clear_transients($product_id);
+        }
+        return $this->ok($this->get_product_reviews_array($product_id), [], 201);
+    }
+
+    public function admin_delete_review(WP_REST_Request $request): WP_REST_Response {
+        $id = (int) $request->get_param('id');
+        $comment = get_comment($id);
+        wp_delete_comment($id, true);
+        if ($comment && class_exists('WC_Comments')) {
+            WC_Comments::clear_transients((int) $comment->comment_post_ID);
+        }
+        return $this->ok(['id' => $id, 'deleted' => true]);
     }
 
     private function get_product_reviews_array(int $product_id): array {
@@ -573,6 +624,15 @@ final class Ayuntra_Catalog_API extends Ayuntra_REST_Controller {
         if (isset($body['addons']) && is_array($body['addons'])) {
             $product->update_meta_data('_ayuntra_addons', wp_json_encode(Ayuntra_Security::sanitize_recursive($body['addons'])));
         }
+        if (isset($body['variants']) && is_array($body['variants'])) {
+            $product->update_meta_data('_ayuntra_custom_variants', wp_json_encode(Ayuntra_Security::sanitize_recursive($body['variants'])));
+        }
+        if (isset($body['faqs']) && is_array($body['faqs'])) {
+            $product->update_meta_data('_ayuntra_faqs', wp_json_encode(Ayuntra_Security::sanitize_recursive($body['faqs'])));
+        }
+        if (isset($body['detail_sections']) && is_array($body['detail_sections'])) {
+            $product->update_meta_data('_ayuntra_detail_sections', wp_json_encode(Ayuntra_Security::sanitize_recursive($body['detail_sections'])));
+        }
     }
 
     private function serialize_product(WC_Product $product, bool $full = false): array {
@@ -606,9 +666,16 @@ final class Ayuntra_Catalog_API extends Ayuntra_REST_Controller {
                     'label'         => implode(' / ', array_values($v['attributes'] ?? [])),
                     'price'         => (float) ($v['display_price'] ?? 0),
                     'regular_price' => (float) ($v['display_regular_price'] ?? 0),
+                    'image_url'     => !empty($v['image_id']) ? ((string) wp_get_attachment_image_url((int) $v['image_id'], 'large')) : '',
                     'in_stock'      => (bool) ($v['is_in_stock'] ?? true),
                     'stock_qty'     => (int) ($v['max_qty'] ?? 10),
                 ];
+            }
+        }
+        if (empty($variants)) {
+            $custom_vars = json_decode((string) ($product->get_meta('_ayuntra_custom_variants') ?: '[]'), true);
+            if (is_array($custom_vars)) {
+                $variants = $custom_vars;
             }
         }
 
@@ -649,6 +716,9 @@ final class Ayuntra_Catalog_API extends Ayuntra_REST_Controller {
             $data['seo_title']        = (string) $product->get_meta('_ayuntra_seo_title');
             $data['seo_description']  = (string) $product->get_meta('_ayuntra_seo_description');
             $data['supplement_facts'] = $facts_raw ? json_decode($facts_raw, true) : [];
+            $data['faqs']             = json_decode((string) ($product->get_meta('_ayuntra_faqs') ?: '[]'), true) ?: [];
+            $data['detail_sections']  = json_decode((string) ($product->get_meta('_ayuntra_detail_sections') ?: '[]'), true) ?: [];
+            $data['reviews']          = $this->get_product_reviews_array($product->get_id());
         }
 
         return $data;

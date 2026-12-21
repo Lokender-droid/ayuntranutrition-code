@@ -59,6 +59,8 @@ export function initDatabase() {
       dosage TEXT DEFAULT '',
       lab_report_url TEXT DEFAULT '',
       supplement_facts_json TEXT NOT NULL DEFAULT '[]',
+      faqs_json TEXT NOT NULL DEFAULT '[]',
+      detail_sections_json TEXT NOT NULL DEFAULT '[]',
       seo_title TEXT DEFAULT '',
       seo_description TEXT DEFAULT '',
       deleted_at TEXT NULL,
@@ -275,6 +277,8 @@ export function initDatabase() {
 
   const prodCols = db.prepare('PRAGMA table_info(products)').all().map((c) => c.name);
   if (!prodCols.includes('addons_json')) db.exec("ALTER TABLE products ADD COLUMN addons_json TEXT NOT NULL DEFAULT '[]'");
+  if (!prodCols.includes('faqs_json')) db.exec("ALTER TABLE products ADD COLUMN faqs_json TEXT NOT NULL DEFAULT '[]'");
+  if (!prodCols.includes('detail_sections_json')) db.exec("ALTER TABLE products ADD COLUMN detail_sections_json TEXT NOT NULL DEFAULT '[]'");
 
   const histCols = db.prepare('PRAGMA table_info(order_status_history)').all().map((c) => c.name);
   if (!histCols.includes('is_public')) db.exec('ALTER TABLE order_status_history ADD COLUMN is_public INTEGER NOT NULL DEFAULT 1');

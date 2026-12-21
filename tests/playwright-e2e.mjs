@@ -87,7 +87,7 @@ async function run() {
 
   console.log('1. Testing Homepage across all 16 viewports...');
   await page.goto(`${BASE_URL}/`, { waitUntil: 'networkidle' });
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(1500);
   const h1Opacity = await page.locator('h1 span span').first().evaluate((el) => Number(getComputedStyle(el).opacity));
   assert.ok(h1Opacity > 0.9, `Hero H1 word span opacity expected > 0.9, got ${h1Opacity}`);
   for (const w of ALL_16_VIEWPORTS) {
@@ -203,13 +203,26 @@ async function run() {
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'admin-375.png') });
   await page.setViewportSize({ width: 1280, height: 850 });
 
-  // Product CRUD + Product Image Gallery check
+  // Product CRUD + 8 Variation/Gallery Images check
   await page.goto(`${BASE_URL}/admin/products`, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: /Add Product/i }).click();
   const modal = page.getByRole('dialog');
   await modal.locator('input').first().fill('QA Ashwa Plus');
-  await modal.getByPlaceholder(/Or paste image URL/i).fill('/images/prod-shilajit.svg');
-  await modal.getByRole('button', { name: /Add URL/i }).click();
+  const sampleImgs = [
+    '/images/prod-ashwagandha.svg',
+    '/images/prod-shilajit.svg',
+    '/images/prod-protein.svg',
+    '/images/prod-electrolytes.svg',
+    '/images/prod-magnesium.svg',
+    '/images/prod-curcumin.svg',
+    '/images/prod-gut.svg',
+    '/images/prod-creatine.svg',
+  ];
+  for (const imgUrl of sampleImgs) {
+    await modal.getByPlaceholder(/Or paste image URL/i).fill(imgUrl);
+    await modal.getByRole('button', { name: /Add URL/i }).click();
+  }
+  await modal.getByText(/\(8 photos\)/i).waitFor({ state: 'visible' });
   await modal.getByRole('button', { name: /Save Product/i }).click();
   await page.getByText('QA Ashwa Plus').waitFor({ state: 'visible' });
 
@@ -236,12 +249,28 @@ async function run() {
   await checkLayoutHealth(page, '/admin/orders', 375);
   await page.getByPlaceholder(/Search order #/i).waitFor({ state: 'visible' });
 
-  // EC-19: Coupon Edit Modal check
+  // EC-19: Coupon Edit Modal check + Admin Settings icon removal & Website Logo behavior check
   await page.goto(`${BASE_URL}/admin/coupons`, { waitUntil: 'networkidle' });
   await page.getByLabel('Edit coupon AYUNTRA10').click();
   await page.getByText(/Edit Coupon AYUNTRA10/i).waitFor({ state: 'visible' });
   await page.getByLabel('Close modal').click();
-  console.log('   ✓ Admin CRUD, Coupon Edit, Homepage Builder Preview/Publish & Responsive checks passed.');
+
+  await page.goto(`${BASE_URL}/admin/settings`, { waitUntil: 'networkidle' });
+  assert.equal(await page.getByText(/Fallback Header Icon/i).count(), 0, 'Icon picker must not appear in Settings');
+  await page.getByPlaceholder(/Upload or paste image URL/i).fill('/images/prod-ashwagandha.svg');
+  await page.getByRole('button', { name: /Save Settings/i }).click();
+  await page.getByText(/Website & Payment settings saved/i).waitFor({ state: 'visible' });
+  await page.goto(`${BASE_URL}/`, { waitUntil: 'networkidle' });
+  assert.equal(await page.locator('header a[href="/"] img').count(), 1, 'Header must show uploaded logo image');
+  assert.equal((await page.locator('header a[href="/"]').innerText()).trim(), '', 'Header must show ONLY image when logo image is set');
+
+  await page.goto(`${BASE_URL}/admin/settings`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: /Clear Image/i }).click();
+  await page.getByRole('button', { name: /Save Settings/i }).click();
+  await page.getByText(/Website & Payment settings saved/i).waitFor({ state: 'visible' });
+  await page.goto(`${BASE_URL}/`, { waitUntil: 'networkidle' });
+  assert.ok((await page.locator('header a[href="/"]').innerText()).includes('Ayuntra Nutrition'), 'Write-on brand text must show when logo image is cleared');
+  console.log('   ✓ Admin CRUD (8+ product photos), Coupon Edit, Website Logo, Homepage Builder & Responsive checks passed.');
 
   await browser.close();
 

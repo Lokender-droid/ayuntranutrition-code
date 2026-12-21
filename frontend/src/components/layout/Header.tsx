@@ -74,6 +74,9 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSearch }) => {
 
   const canAccessAdmin = hasCapability('ayuntra_access_admin');
   const settings = bootstrap?.settings;
+  const logoUrl = (settings?.logo_url || '').trim();
+  const brandName = settings ? (settings.brand_name || '').trim() : 'Ayuntra Nutrition';
+  const tagline = settings ? (settings.tagline || '').trim() : 'Clinical Nutrition';
 
   const mobileDrawer = (
     <AnimatePresence>
@@ -100,18 +103,15 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSearch }) => {
           >
             <div>
               <div className="flex items-center justify-between pb-4 border-b border-[#E2D8C4]">
-                <div className="flex items-center gap-2 min-w-0">
-                  {settings?.logo_url ? (
-                    <img src={settings.logo_url} alt={settings.brand_name} className="h-8 w-8 rounded-lg object-cover" />
-                  ) : (
-                    <span className="h-8 w-8 rounded-lg bg-[#0F241D] text-[#E5BA68] font-display font-bold inline-flex items-center justify-center">
-                      {settings?.brand_icon ? <DynamicIcon name={settings.brand_icon} className="h-4 w-4" /> : 'A'}
+                <Link to="/" onClick={() => setMobileOpen(false)} className="flex items-center gap-2 min-w-0">
+                  {logoUrl ? (
+                    <img src={logoUrl} alt={brandName || 'Website Logo'} className="h-9 w-auto max-w-[160px] object-contain" />
+                  ) : brandName ? (
+                    <span className="font-display text-lg font-bold text-[#0F241D] truncate">
+                      {brandName}
                     </span>
-                  )}
-                  <span className="font-display text-lg font-bold text-[#0F241D] truncate">
-                    {settings?.brand_name || 'Ayuntra'}
-                  </span>
-                </div>
+                  ) : null}
+                </Link>
                 <button
                   type="button"
                   onClick={() => setMobileOpen(false)}
@@ -233,26 +233,26 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSearch }) => {
             </button>
 
             <Link to="/" className="flex items-center gap-2 min-w-0">
-              {settings?.logo_url ? (
+              {logoUrl ? (
                 <img
-                  src={settings.logo_url}
-                  alt={settings.brand_name || 'Ayuntra'}
-                  className="h-8 w-8 sm:h-9 sm:w-9 shrink-0 rounded-xl object-cover border border-[#E2D8C4]"
+                  src={logoUrl}
+                  alt={brandName || 'Website Logo'}
+                  className="h-9 sm:h-11 w-auto max-w-[180px] shrink-0 object-contain"
                 />
-              ) : (
-                <span className="h-8 w-8 sm:h-9 sm:w-9 shrink-0 rounded-xl bg-[#0F241D] text-[#E5BA68] font-display font-bold text-base sm:text-lg inline-flex items-center justify-center shadow-xs">
-                  {settings?.brand_icon ? <DynamicIcon name={settings.brand_icon} className="h-4 w-4 sm:h-5 sm:w-5" /> : 'A'}
-                </span>
-              )}
-              <div className="leading-none min-w-0">
-                <span className="font-display text-base sm:text-xl font-bold tracking-tight text-[#0F241D] block">
-                  <span className="sm:hidden">Ayuntra</span>
-                  <span className="hidden sm:inline">{settings?.brand_name || 'Ayuntra Nutrition'}</span>
-                </span>
-                <span className="text-[10px] uppercase tracking-[0.18em] text-[#9F5B2A] font-semibold hidden sm:block">
-                  {settings?.tagline ? settings.tagline.slice(0, 28) : 'Clinical Nutrition'}
-                </span>
-              </div>
+              ) : (brandName || tagline) ? (
+                <div className="leading-none min-w-0">
+                  {brandName && (
+                    <span className="font-display text-base sm:text-xl font-bold tracking-tight text-[#0F241D] block truncate">
+                      {brandName}
+                    </span>
+                  )}
+                  {tagline && (
+                    <span className="text-[10px] uppercase tracking-[0.18em] text-[#9F5B2A] font-semibold hidden sm:block truncate">
+                      {tagline.slice(0, 34)}
+                    </span>
+                  )}
+                </div>
+              ) : null}
             </Link>
           </div>
 

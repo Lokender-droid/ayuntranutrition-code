@@ -1,8 +1,8 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Heart, ShoppingBag, Star } from 'lucide-react';
+import { Check, Heart, ShoppingBag, Star } from 'lucide-react';
 import type { Product } from '../../types/commerce';
-import { formatINR } from '../../lib/api';
+import { formatINR, parseShortDescriptionList } from '../../lib/api';
 import { useCart } from '../../context/CartContext';
 import { SpotlightCard } from '../reactbits/SpotlightCard';
 import { OptimizedImage } from './OptimizedImage';
@@ -25,6 +25,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       : 0;
 
   const defaultVariantId = product.variants?.[0]?.id ?? null;
+  const shortBullets = parseShortDescriptionList(product.short_description).slice(0, 3);
 
   return (
     <SpotlightCard className="group flex flex-col justify-between rounded-2xl border border-[#E2D8C4] bg-white p-3.5 sm:p-4 transition-shadow duration-300 hover:shadow-lg">
@@ -80,9 +81,16 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             </h3>
           </Link>
 
-          <p className="text-xs sm:text-sm text-[#4D5E57] line-clamp-2 leading-relaxed">
-            {product.short_description}
-          </p>
+          {shortBullets.length > 0 ? (
+            <ul className="space-y-1 text-xs text-[#4D5E57]">
+              {shortBullets.map((line, i) => (
+                <li key={i} className="flex items-start gap-1.5 leading-snug">
+                  <Check className="h-3.5 w-3.5 text-[#0F241D] shrink-0 mt-0.5" />
+                  <span className="line-clamp-1">{line}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </div>
       </div>
 
