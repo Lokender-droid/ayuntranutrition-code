@@ -5,6 +5,7 @@ import { apiRequest } from '../../lib/api';
 import { useToast } from '../../context/ToastContext';
 import { Badge } from '../../components/ui/Badge';
 import { Modal } from '../../components/ui/Modal';
+import { RichTextEditor } from '../../components/ui/RichTextEditor';
 import type { BlogPost, Category, CmsItem, StoreSettings, User } from '../../types/commerce';
 
 export const AdminCategoriesPage: React.FC = () => {
@@ -547,6 +548,8 @@ export const AdminCmsContentPage: React.FC = () => {
   const [showDesktop, setShowDesktop] = useState(true);
   const [showMobile, setShowMobile] = useState(true);
   const [editingCms, setEditingCms] = useState<CmsItem | null>(null);
+  const [editingBlog, setEditingBlog] = useState<Partial<BlogPost> | null>(null);
+  const [savingBlog, setSavingBlog] = useState(false);
 
   const { data: items = [] } = useQuery({
     queryKey: ['admin-cms', tab],
@@ -559,6 +562,8 @@ export const AdminCmsContentPage: React.FC = () => {
   const refresh = async () => {
     await qc.invalidateQueries({ queryKey: ['admin-cms', tab] });
     await qc.invalidateQueries({ queryKey: ['bootstrap'] });
+    await qc.invalidateQueries({ queryKey: ['blog-posts'] });
+    await qc.invalidateQueries({ queryKey: ['blog-post'] });
   };
 
   const uploadMediaForCms = async (file: File, onUrl: (url: string) => void) => {
@@ -635,6 +640,43 @@ export const AdminCmsContentPage: React.FC = () => {
     pushToast(next ? 'Visible on storefront' : 'Hidden from storefront');
   };
 
+  const toggleBlogStatus = async (post: BlogPost) => {
+    const nextStatus = post.status === 'draft' ? 'publish' : 'draft';
+    await apiRequest(`/admin/blog/${post.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: nextStatus }),
+    });
+    await refresh();
+    pushToast(nextStatus === 'publish' ? 'Blog post published live' : 'Blog post unpublished (draft)');
+  };
+
+  const saveBlog = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingBlog?.title?.trim()) return;
+    setSavingBlog(true);
+    try {
+      if (editingBlog.id) {
+        await apiRequest(`/admin/blog/${editingBlog.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(editingBlog),
+        });
+        pushToast('Blog article updated');
+      } else {
+        await apiRequest('/admin/blog', {
+          method: 'POST',
+          body: JSON.stringify(editingBlog),
+        });
+        pushToast(editingBlog.status === 'draft' ? 'Blog saved as draft' : 'Blog published live!');
+      }
+      setEditingBlog(null);
+      await refresh();
+    } catch (err: unknown) {
+      pushToast(err instanceof Error ? err.message : 'Failed to save blog post', 'error');
+    } finally {
+      setSavingBlog(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div>
@@ -663,24 +705,51 @@ export const AdminCmsContentPage: React.FC = () => {
         ))}
       </div>
 
-      <form onSubmit={createItem} className="rounded-2xl border border-[#E2D8C4] bg-white p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder={tab === 'nav_item' ? 'Menu Label (e.g. Track Order)' : 'Title / Question'} className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
-        <input value={subtitle} onChange={(e) => setSubtitle(e.target.value)} placeholder={tab === 'nav_item' ? 'Tooltip / Subtitle' : 'Subtitle / Category'} className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
-        <input required value={body} onChange={(e) => setBody(e.target.value)} placeholder={tab === 'nav_item' ? 'Link URL (e.g. /track-order)' : 'Body / URL / Excerpt'} className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
-        {tab === 'nav_item' && (
-          <div className="sm:col-span-3 flex flex-wrap gap-5 text-xs font-semibold">
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" checked={showDesktop} onChange={(e) => setShowDesktop(e.target.checked)} /> Show in Desktop Menu
-            </label>
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" checked={showMobile} onChange={(e) => setShowMobile(e.target.checked)} /> Show in Phone Menu
-            </label>
+      {tab === 'blog' ? (
+        <div className="rounded-2xl border border-[#E2D8C4] bg-white p-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="font-bold text-sm text-[#0F241D]">Create &amp; Edit Clinical Blog Articles</div>
+            <p className="text-xs text-[#4D5E57]">Add rich formatted text (Bold, Italic, Headings, Links), upload cover &amp; inline images, and Publish / Unpublish anytime.</p>
           </div>
-        )}
-        <button type="submit" className="sm:col-span-3 min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-full bg-[#0F241D] text-sm font-bold text-white cursor-pointer">
-          <Plus className="h-4 w-4" /> Create {tab === 'nav_item' ? 'Menu Item' : tab}
-        </button>
-      </form>
+          <button
+            type="button"
+            onClick={() =>
+              setEditingBlog({
+                title: '',
+                category: 'Clinical Science',
+                excerpt: '',
+                content: '',
+                image_url: '/images/prod-ashwagandha.svg',
+                author_name: 'Ayuntra Clinical Editorial',
+                read_time: '5 min read',
+                status: 'publish',
+              })
+            }
+            className="min-h-[42px] inline-flex items-center gap-1.5 rounded-full bg-[#0F241D] px-5 text-xs sm:text-sm font-bold text-white cursor-pointer"
+          >
+            <Plus className="h-4 w-4" /> Write New Blog Post
+          </button>
+        </div>
+      ) : (
+        <form onSubmit={createItem} className="rounded-2xl border border-[#E2D8C4] bg-white p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder={tab === 'nav_item' ? 'Menu Label (e.g. Track Order)' : 'Title / Question'} className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+          <input value={subtitle} onChange={(e) => setSubtitle(e.target.value)} placeholder={tab === 'nav_item' ? 'Tooltip / Subtitle' : 'Subtitle / Category'} className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+          <input required value={body} onChange={(e) => setBody(e.target.value)} placeholder={tab === 'nav_item' ? 'Link URL (e.g. /track-order)' : 'Body / URL / Excerpt'} className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+          {tab === 'nav_item' && (
+            <div className="sm:col-span-3 flex flex-wrap gap-5 text-xs font-semibold">
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={showDesktop} onChange={(e) => setShowDesktop(e.target.checked)} /> Show in Desktop Menu
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={showMobile} onChange={(e) => setShowMobile(e.target.checked)} /> Show in Phone Menu
+              </label>
+            </div>
+          )}
+          <button type="submit" className="sm:col-span-3 min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-full bg-[#0F241D] text-sm font-bold text-white cursor-pointer">
+            <Plus className="h-4 w-4" /> Create {tab === 'nav_item' ? 'Menu Item' : tab}
+          </button>
+        </form>
+      )}
 
       <div className="rounded-2xl border border-[#E2D8C4] bg-white divide-y divide-[#EFE7D8]">
         {items.map((item) => {
@@ -709,6 +778,32 @@ export const AdminCmsContentPage: React.FC = () => {
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
+                {tab === 'blog' && (() => {
+                  const blog = item as BlogPost;
+                  const isPublished = blog.status !== 'draft';
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => toggleBlogStatus(blog)}
+                        className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold cursor-pointer ${
+                          isPublished ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'
+                        }`}
+                      >
+                        {isPublished ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                        {isPublished ? 'Published' : 'Unpublished'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingBlog(blog)}
+                        aria-label={`Edit blog ${blog.title}`}
+                        className="p-2 text-[#0F241D] hover:bg-[#EFE7D8] rounded-lg cursor-pointer"
+                      >
+                        <Edit2 className="h-4 w-4" />
+                      </button>
+                    </>
+                  );
+                })()}
                 {tab !== 'blog' && !isDeleted && (
                   <>
                     <button
@@ -828,6 +923,115 @@ export const AdminCmsContentPage: React.FC = () => {
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setEditingCms(null)} className="min-h-[40px] rounded-full border border-[#D4CBB8] px-5 text-xs font-semibold">Cancel</button>
               <button type="submit" className="min-h-[40px] rounded-full bg-[#0F241D] px-5 text-xs font-bold text-white cursor-pointer">Save Changes</button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Blog Post Rich Editor Modal */}
+      <Modal
+        open={Boolean(editingBlog)}
+        onClose={() => setEditingBlog(null)}
+        title={editingBlog?.id ? 'Edit Blog Article' : 'Create Blog Article'}
+        maxWidth="max-w-3xl"
+      >
+        {editingBlog && (
+          <form onSubmit={saveBlog} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold mb-1">Blog Title *</label>
+                <input
+                  required
+                  value={editingBlog.title || ''}
+                  onChange={(e) => setEditingBlog({ ...editingBlog, title: e.target.value })}
+                  className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Category</label>
+                <input
+                  value={editingBlog.category || ''}
+                  onChange={(e) => setEditingBlog({ ...editingBlog, category: e.target.value })}
+                  className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Publish Status</label>
+                <select
+                  value={editingBlog.status === 'draft' ? 'draft' : 'publish'}
+                  onChange={(e) => setEditingBlog({ ...editingBlog, status: e.target.value as 'publish' | 'draft' })}
+                  className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm bg-white"
+                >
+                  <option value="publish">Published (Visible Live)</option>
+                  <option value="draft">Unpublished (Draft)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Author Name</label>
+                <input
+                  value={editingBlog.author_name || ''}
+                  onChange={(e) => setEditingBlog({ ...editingBlog, author_name: e.target.value })}
+                  className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Read Time</label>
+                <input
+                  value={editingBlog.read_time || ''}
+                  onChange={(e) => setEditingBlog({ ...editingBlog, read_time: e.target.value })}
+                  placeholder="5 min read"
+                  className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold mb-1">Featured Cover Image</label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    value={editingBlog.image_url || ''}
+                    onChange={(e) => setEditingBlog({ ...editingBlog, image_url: e.target.value })}
+                    placeholder="Image URL or upload cover..."
+                    className="flex-1 min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-xs"
+                  />
+                  <label className="min-h-[40px] inline-flex items-center gap-1 rounded-full bg-[#EFE7D8] px-3 text-xs font-bold cursor-pointer">
+                    <Upload className="h-3.5 w-3.5" /> Upload Cover
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) =>
+                        e.target.files?.[0] &&
+                        uploadMediaForCms(e.target.files[0], (url) => setEditingBlog({ ...editingBlog, image_url: url }))
+                      }
+                    />
+                  </label>
+                </div>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold mb-1">Short Excerpt</label>
+                <textarea
+                  rows={2}
+                  value={editingBlog.excerpt || ''}
+                  onChange={(e) => setEditingBlog({ ...editingBlog, excerpt: e.target.value })}
+                  placeholder="Brief 1-2 line summary shown on the Blog listing card..."
+                  className="w-full rounded-xl border border-[#D4CBB8] p-2.5 text-sm"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <RichTextEditor
+                  label="Full Blog Content (Bold, Italic, Underline, Headings, Links & Inline Images)"
+                  value={editingBlog.content || ''}
+                  onChange={(next) => setEditingBlog({ ...editingBlog, content: next })}
+                  rows={8}
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditingBlog(null)} className="min-h-[42px] rounded-full border border-[#D4CBB8] px-5 text-sm font-semibold">
+                Cancel
+              </button>
+              <button type="submit" disabled={savingBlog} className="min-h-[42px] rounded-full bg-[#0F241D] px-6 text-sm font-bold text-white cursor-pointer disabled:opacity-50">
+                {savingBlog ? 'Saving...' : editingBlog.id ? 'Save Blog Changes' : 'Create Blog Post'}
+              </button>
             </div>
           </form>
         )}

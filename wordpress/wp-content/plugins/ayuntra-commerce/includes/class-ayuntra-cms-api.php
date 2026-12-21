@@ -246,9 +246,16 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
             ],
         ]);
         register_rest_route($this->namespace, '/admin/blog/(?P<id>\d+)', [
-            'methods'             => WP_REST_Server::DELETABLE,
-            'callback'            => [$this, 'admin_delete_blog'],
-            'permission_callback' => fn() => $this->require_capability('ayuntra_manage_cms'),
+            [
+                'methods'             => WP_REST_Server::EDITABLE,
+                'callback'            => [$this, 'admin_update_blog'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_cms'),
+            ],
+            [
+                'methods'             => WP_REST_Server::DELETABLE,
+                'callback'            => [$this, 'admin_delete_blog'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_cms'),
+            ],
         ]);
         register_rest_route($this->namespace, '/admin/customers', [
             'methods'             => WP_REST_Server::READABLE,
@@ -351,8 +358,11 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
             'id'           => $p->ID,
             'slug'         => $p->post_name,
             'title'        => $p->post_title,
+            'category'     => (string) (get_post_meta($p->ID, '_ayuntra_category', true) ?: 'Clinical Science'),
             'excerpt'      => get_the_excerpt($p),
-            'image_url'    => get_the_post_thumbnail_url($p->ID, 'large') ?: '',
+            'image_url'    => get_the_post_thumbnail_url($p->ID, 'large') ?: (string) get_post_meta($p->ID, '_ayuntra_blog_image_url', true),
+            'author_name'  => (string) (get_post_meta($p->ID, '_ayuntra_author_name', true) ?: get_the_author_meta('display_name', $p->post_author)),
+            'read_time'    => (string) (get_post_meta($p->ID, '_ayuntra_read_time', true) ?: '5 min read'),
             'published_at' => get_the_date('c', $p),
         ], $q->posts);
 
@@ -374,8 +384,12 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
             'id'           => $post->ID,
             'slug'         => $post->post_name,
             'title'        => $post->post_title,
+            'category'     => (string) (get_post_meta($post->ID, '_ayuntra_category', true) ?: 'Clinical Science'),
+            'excerpt'      => get_the_excerpt($post),
             'content'      => apply_filters('the_content', $post->post_content),
-            'image_url'    => get_the_post_thumbnail_url($post->ID, 'full') ?: '',
+            'image_url'    => get_the_post_thumbnail_url($post->ID, 'full') ?: (string) get_post_meta($post->ID, '_ayuntra_blog_image_url', true),
+            'author_name'  => (string) (get_post_meta($post->ID, '_ayuntra_author_name', true) ?: get_the_author_meta('display_name', $post->post_author)),
+            'read_time'    => (string) (get_post_meta($post->ID, '_ayuntra_read_time', true) ?: '5 min read'),
             'published_at' => get_the_date('c', $post),
         ]);
     }
@@ -907,14 +921,17 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
     public function admin_list_blog(WP_REST_Request $request): WP_REST_Response {
         $posts = get_posts(['post_type' => 'post', 'post_status' => ['publish', 'draft'], 'posts_per_page' => 100]);
         $out = array_map(fn($p) => [
-            'id'         => $p->ID,
-            'title'      => $p->post_title,
-            'slug'       => $p->post_name,
-            'excerpt'    => wp_trim_words($p->post_content, 24),
-            'content'    => $p->post_content,
-            'image_url'  => (string) get_the_post_thumbnail_url($p->ID, 'large'),
-            'status'     => $p->post_status,
-            'created_at' => $p->post_date_gmt,
+            'id'           => $p->ID,
+            'title'        => $p->post_title,
+            'slug'         => $p->post_name,
+            'category'     => (string) (get_post_meta($p->ID, '_ayuntra_category', true) ?: 'Clinical Science'),
+            'excerpt'      => $p->post_excerpt ?: wp_trim_words($p->post_content, 24),
+            'content'      => $p->post_content,
+            'image_url'    => get_the_post_thumbnail_url($p->ID, 'large') ?: (string) get_post_meta($p->ID, '_ayuntra_blog_image_url', true),
+            'author_name'  => (string) (get_post_meta($p->ID, '_ayuntra_author_name', true) ?: 'Ayuntra Clinical Editorial'),
+            'read_time'    => (string) (get_post_meta($p->ID, '_ayuntra_read_time', true) ?: '5 min read'),
+            'status'       => $p->post_status === 'draft' ? 'draft' : 'publish',
+            'published_at' => $p->post_date_gmt,
         ], $posts);
         return $this->ok($out);
     }
@@ -925,18 +942,60 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
         if ($title === '') {
             return $this->fail('validation_error', 'Blog title is required.', 422);
         }
+        $status = ($body['status'] ?? 'publish') === 'draft' ? 'draft' : 'publish';
         $id = wp_insert_post([
             'post_title'   => $title,
             'post_name'    => sanitize_title((string) ($body['slug'] ?? $title)),
             'post_content' => Ayuntra_Security::sanitize_rich_html((string) ($body['content'] ?? '')),
             'post_excerpt' => sanitize_textarea_field((string) ($body['excerpt'] ?? '')),
-            'post_status'  => 'publish',
+            'post_status'  => $status,
             'post_type'    => 'post',
         ]);
         if (is_wp_error($id)) {
             return $this->fail('blog_create_failed', $id->get_error_message(), 400);
         }
-        return $this->ok(['id' => (int) $id, 'title' => $title], [], 201);
+        $this->save_blog_meta((int) $id, $body);
+        return $this->ok(['id' => (int) $id, 'title' => $title, 'status' => $status], [], 201);
+    }
+
+    public function admin_update_blog(WP_REST_Request $request): WP_REST_Response {
+        $id = (int) $request->get_param('id');
+        $post = get_post($id);
+        if (!$post || $post->post_type !== 'post') {
+            return $this->fail('not_found', 'Blog post not found.', 404);
+        }
+        $body = (array) $request->get_json_params();
+        $update = ['ID' => $id];
+        if (isset($body['title'])) {
+            $update['post_title'] = sanitize_text_field((string) $body['title']);
+        }
+        if (isset($body['content'])) {
+            $update['post_content'] = Ayuntra_Security::sanitize_rich_html((string) $body['content']);
+        }
+        if (isset($body['excerpt'])) {
+            $update['post_excerpt'] = sanitize_textarea_field((string) $body['excerpt']);
+        }
+        if (isset($body['status'])) {
+            $update['post_status'] = $body['status'] === 'draft' ? 'draft' : 'publish';
+        }
+        wp_update_post($update);
+        $this->save_blog_meta($id, $body);
+        return $this->ok(['id' => $id, 'updated' => true]);
+    }
+
+    private function save_blog_meta(int $post_id, array $body): void {
+        if (isset($body['image_url'])) {
+            update_post_meta($post_id, '_ayuntra_blog_image_url', esc_url_raw((string) $body['image_url']));
+        }
+        if (isset($body['category'])) {
+            update_post_meta($post_id, '_ayuntra_category', sanitize_text_field((string) $body['category']));
+        }
+        if (isset($body['author_name'])) {
+            update_post_meta($post_id, '_ayuntra_author_name', sanitize_text_field((string) $body['author_name']));
+        }
+        if (isset($body['read_time'])) {
+            update_post_meta($post_id, '_ayuntra_read_time', sanitize_text_field((string) $body['read_time']));
+        }
     }
 
     public function admin_delete_blog(WP_REST_Request $request): WP_REST_Response {

@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Mail, MapPin, Phone } from 'lucide-react';
-import { apiRequest } from '../lib/api';
+import { ArrowRight, Mail, MapPin, Pause, Phone, Play, Square, Volume2 } from 'lucide-react';
+import { apiRequest, organizeDescriptionHtml } from '../lib/api';
 import { useToast } from '../context/ToastContext';
 import { Breadcrumbs } from '../components/ui/Breadcrumbs';
 import { SeoHead } from '../components/ui/SeoHead';
@@ -203,6 +203,128 @@ export const BlogDetailPage: React.FC = () => {
     queryFn: async () => (await apiRequest<BlogPost>(`/blog/${slug}`)).data,
   });
 
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [selectedVoiceURI, setSelectedVoiceURI] = useState<string>('');
+  const [rate, setRate] = useState<number>(1);
+  const [speechState, setSpeechState] = useState<'idle' | 'playing' | 'paused'>('idle');
+  const [chunkProgress, setChunkProgress] = useState<{ current: number; total: number }>({ current: 0, total: 0 });
+  const cancelledRef = useRef(false);
+
+  const speechSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+
+  useEffect(() => {
+    if (!speechSupported) return;
+    const scoreVoice = (v: SpeechSynthesisVoice): number => {
+      const n = v.name.toLowerCase();
+      let score = 0;
+      if (v.lang.toLowerCase().startsWith('en-in')) score += 40;
+      else if (v.lang.toLowerCase().startsWith('en')) score += 25;
+      if (n.includes('natural')) score += 60;
+      if (n.includes('online')) score += 45;
+      if (n.includes('google') || n.includes('aria') || n.includes('jenny') || n.includes('neerja') || n.includes('prabhat') || n.includes('samantha') || n.includes('rishi')) {
+        score += 30;
+      }
+      if (!v.localService) score += 10;
+      return score;
+    };
+
+    const loadVoices = () => {
+      const all = window.speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith('en'));
+      const ranked = [...all].sort((a, b) => scoreVoice(b) - scoreVoice(a));
+      setVoices(ranked);
+      if (ranked.length > 0 && !selectedVoiceURI) {
+        setSelectedVoiceURI(ranked[0].voiceURI);
+      }
+    };
+
+    loadVoices();
+    window.speechSynthesis.onvoiceschanged = loadVoices;
+    return () => {
+      cancelledRef.current = true;
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.onvoiceschanged = null;
+    };
+  }, [speechSupported, slug]);
+
+  const plainArticleChunks = useMemo(() => {
+    if (!post) return [];
+    const container = typeof document !== 'undefined' ? document.createElement('div') : null;
+    let plain = '';
+    if (container) {
+      container.innerHTML = organizeDescriptionHtml(post.content || '');
+      plain = (container.textContent || container.innerText || '').replace(/\s+/g, ' ').trim();
+    }
+    const fullText = `${post.title}. ${post.excerpt ? `${post.excerpt}. ` : ''}${plain}`.trim();
+    if (!fullText) return [];
+    const sentences = fullText.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [fullText];
+    const chunks: string[] = [];
+    let buf = '';
+    for (const s of sentences) {
+      if ((buf + ' ' + s).length > 220 && buf) {
+        chunks.push(buf.trim());
+        buf = s;
+      } else {
+        buf = `${buf} ${s}`;
+      }
+    }
+    if (buf.trim()) chunks.push(buf.trim());
+    return chunks;
+  }, [post]);
+
+  const stopSpeech = () => {
+    if (!speechSupported) return;
+    cancelledRef.current = true;
+    window.speechSynthesis.cancel();
+    setSpeechState('idle');
+    setChunkProgress({ current: 0, total: plainArticleChunks.length });
+  };
+
+  const playFromChunk = (startIdx: number, voiceURI = selectedVoiceURI, playbackRate = rate) => {
+    if (!speechSupported || plainArticleChunks.length === 0) return;
+    cancelledRef.current = false;
+    window.speechSynthesis.cancel();
+
+    const voiceObj = voices.find((v) => v.voiceURI === voiceURI) || voices[0] || null;
+    const speakNext = (idx: number) => {
+      if (cancelledRef.current || idx >= plainArticleChunks.length) {
+        setSpeechState('idle');
+        setChunkProgress({ current: 0, total: plainArticleChunks.length });
+        return;
+      }
+      setChunkProgress({ current: idx + 1, total: plainArticleChunks.length });
+      const utter = new SpeechSynthesisUtterance(plainArticleChunks[idx]);
+      if (voiceObj) {
+        utter.voice = voiceObj;
+        utter.lang = voiceObj.lang;
+      }
+      utter.rate = playbackRate;
+      utter.pitch = 1.0;
+      utter.onend = () => {
+        if (!cancelledRef.current) speakNext(idx + 1);
+      };
+      utter.onerror = () => {
+        setSpeechState('idle');
+      };
+      window.speechSynthesis.speak(utter);
+    };
+
+    setSpeechState('playing');
+    speakNext(startIdx);
+  };
+
+  const togglePlayPause = () => {
+    if (!speechSupported) return;
+    if (speechState === 'playing') {
+      window.speechSynthesis.pause();
+      setSpeechState('paused');
+    } else if (speechState === 'paused') {
+      window.speechSynthesis.resume();
+      setSpeechState('playing');
+    } else {
+      playFromChunk(0);
+    }
+  };
+
   if (isLoading) return <div className="container-page py-16">Loading article...</div>;
   if (!post) return <div className="container-page py-16">Article not found.</div>;
 
@@ -214,8 +336,84 @@ export const BlogDetailPage: React.FC = () => {
         <span className="text-xs font-bold uppercase tracking-widest text-[#9F5B2A]">{post.category} • {post.read_time}</span>
         <h1 className="font-display text-2xl sm:text-4xl font-bold text-[#0F241D]">{post.title}</h1>
         <p className="text-xs text-[#4D5E57]">By {post.author_name || 'Ayuntra Clinical Editorial'} • {new Date(post.published_at).toLocaleDateString('en-IN')}</p>
+
+        {/* Natural Human Voice Article Audio Reader */}
+        {speechSupported && plainArticleChunks.length > 0 && (
+          <div className="rounded-2xl border border-[#E2D8C4] bg-[#FBF9F5] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={togglePlayPause}
+                className="min-h-[42px] inline-flex items-center gap-2 rounded-full bg-[#0F241D] px-4 text-xs font-bold text-white hover:bg-[#18352B] cursor-pointer shrink-0"
+              >
+                {speechState === 'playing' ? <Pause className="h-4 w-4 text-[#E5BA68]" /> : <Play className="h-4 w-4 text-[#E5BA68]" />}
+                <span>
+                  {speechState === 'playing' ? 'Pause Reading' : speechState === 'paused' ? 'Resume Voice' : 'Listen (Human Voice)'}
+                </span>
+              </button>
+              {speechState !== 'idle' && (
+                <button
+                  type="button"
+                  onClick={stopSpeech}
+                  aria-label="Stop reading"
+                  className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-full border border-[#D4CBB8] bg-white text-[#0F241D] hover:bg-[#EFE7D8] cursor-pointer"
+                >
+                  <Square className="h-3.5 w-3.5" />
+                </button>
+              )}
+              <div className="text-xs text-[#4D5E57] flex items-center gap-1.5">
+                <Volume2 className="h-4 w-4 text-[#9F5B2A]" />
+                <span>
+                  {speechState === 'idle'
+                    ? 'Natural Voice Audio Reader'
+                    : `Reading part ${chunkProgress.current} of ${chunkProgress.total}`}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {voices.length > 0 && (
+                <select
+                  aria-label="Select voice"
+                  value={selectedVoiceURI}
+                  onChange={(e) => {
+                    const nextV = e.target.value;
+                    setSelectedVoiceURI(nextV);
+                    if (speechState !== 'idle') playFromChunk(0, nextV, rate);
+                  }}
+                  className="min-h-[34px] max-w-[200px] rounded-full border border-[#D4CBB8] bg-white px-3 text-[11px] font-medium text-[#0F241D]"
+                >
+                  {voices.map((v) => (
+                    <option key={v.voiceURI} value={v.voiceURI}>
+                      {v.name.replace(/Microsoft |Google /i, '')}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <select
+                aria-label="Playback speed"
+                value={rate}
+                onChange={(e) => {
+                  const nextR = Number(e.target.value);
+                  setRate(nextR);
+                  if (speechState !== 'idle') playFromChunk(Math.max(0, chunkProgress.current - 1), selectedVoiceURI, nextR);
+                }}
+                className="min-h-[34px] rounded-full border border-[#D4CBB8] bg-white px-2.5 text-[11px] font-bold text-[#0F241D]"
+              >
+                <option value={0.85}>0.85x</option>
+                <option value={1}>1.0x</option>
+                <option value={1.15}>1.15x</option>
+                <option value={1.25}>1.25x</option>
+              </select>
+            </div>
+          </div>
+        )}
+
         <OptimizedImage src={post.image_url || '/images/prod-ashwagandha.svg'} alt={post.title} className="w-full max-h-96 object-cover rounded-2xl bg-[#F4EFE6]" />
-        <div className="space-y-4 text-sm sm:text-base text-[#111D18] leading-relaxed" dangerouslySetInnerHTML={{ __html: post.content || '' }} />
+        <div
+          className="prose prose-sm sm:prose-base max-w-none text-[#111D18] leading-relaxed space-y-4 [&_h2]:font-display [&_h2]:text-2xl [&_h2]:font-bold [&_h2]:text-[#0F241D] [&_h2]:pt-2 [&_h3]:font-display [&_h3]:text-xl [&_h3]:font-bold [&_h3]:text-[#0F241D] [&_strong]:font-bold [&_strong]:text-[#0F241D] [&_em]:italic [&_u]:underline [&_a]:text-[#9F5B2A] [&_a]:font-semibold [&_a]:underline [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-2 [&_img]:rounded-2xl [&_img]:my-4 [&_img]:w-full [&_img]:max-h-[460px] [&_img]:object-cover [&_figure]:my-5 [&_figcaption]:text-xs [&_figcaption]:text-[#4D5E57] [&_figcaption]:text-center [&_figcaption]:mt-2"
+          dangerouslySetInnerHTML={{ __html: organizeDescriptionHtml(post.content || '') }}
+        />
       </article>
     </div>
   );

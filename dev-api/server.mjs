@@ -766,12 +766,14 @@ const server = http.createServer(async (req, res) => {
       return ok(res, computeCartTotals(cart));
     }
 
-    const cartItemMatch = route.match(/^\/cart\/items\/([a-zA-Z0-9_\-:]+)$/);
+    const cartItemMatch = route.match(/^\/cart\/items\/([^/]+)$/);
     if (cartItemMatch && (req.method === 'PATCH' || req.method === 'PUT')) {
       const user = getAuthUser(req);
       const body = await readJson(req);
       const cart = loadCart(req, user?.id);
-      const key = decodeURIComponent(cartItemMatch[1]);
+      const rawKey = cartItemMatch[1];
+      const decodedKey = decodeURIComponent(rawKey);
+      const key = cart.items[decodedKey] ? decodedKey : rawKey;
       if (!cart.items[key]) return fail(res, 'item_not_found', 'Item not in cart.', 404);
       const qty = Number(body.quantity || 0);
       if (qty <= 0) delete cart.items[key];
@@ -782,7 +784,10 @@ const server = http.createServer(async (req, res) => {
     if (cartItemMatch && req.method === 'DELETE') {
       const user = getAuthUser(req);
       const cart = loadCart(req, user?.id);
-      delete cart.items[decodeURIComponent(cartItemMatch[1])];
+      const rawKey = cartItemMatch[1];
+      const decodedKey = decodeURIComponent(rawKey);
+      delete cart.items[decodedKey];
+      delete cart.items[rawKey];
       saveCart(cart);
       return ok(res, computeCartTotals(cart));
     }
@@ -1569,8 +1574,10 @@ const server = http.createServer(async (req, res) => {
       if (!user) return;
       const body = await readJson(req);
       const title = sanitizeText(body.title);
-      const slug = sanitizeText(body.slug || title).toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      if (!title) return fail(res, 'validation_error', 'Blog title is required.', 422);
+      const slug = sanitizeText(body.slug || title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
       const now = new Date().toISOString();
+      const postStatus = body.status === 'draft' ? 'draft' : 'publish';
       const info = db
         .prepare('INSERT INTO blog_posts (slug, title, category, excerpt, content, image_url, author_name, read_time, status, published_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .run(
@@ -1582,13 +1589,39 @@ const server = http.createServer(async (req, res) => {
           body.image_url || '/images/prod-ashwagandha.svg',
           sanitizeText(body.author_name || user.name),
           sanitizeText(body.read_time || '5 min read'),
-          'publish',
+          postStatus,
           now,
         );
-      logActivity(user, 'create', 'blog', info.lastInsertRowid, `Published post ${title}`, ip);
+      logActivity(user, 'create', 'blog', info.lastInsertRowid, `${postStatus === 'publish' ? 'Published' : 'Drafted'} post ${title}`, ip);
       return ok(res, db.prepare('SELECT * FROM blog_posts WHERE id = ?').get(info.lastInsertRowid), undefined, 201);
     }
     const blogIdMatch = route.match(/^\/admin\/blog\/(\d+)$/);
+    if (blogIdMatch && (req.method === 'PATCH' || req.method === 'PUT')) {
+      const user = requireCap(req, res, 'ayuntra_manage_cms');
+      if (!user) return;
+      const id = Number(blogIdMatch[1]);
+      const existing = db.prepare('SELECT * FROM blog_posts WHERE id = ? AND deleted_at IS NULL').get(id);
+      if (!existing) return fail(res, 'not_found', 'Blog post not found.', 404);
+      const body = await readJson(req);
+      db.prepare(`
+        UPDATE blog_posts SET
+          title = ?, category = ?, excerpt = ?, content = ?, image_url = ?,
+          author_name = ?, read_time = ?, status = ?
+        WHERE id = ?
+      `).run(
+        body.title !== undefined ? sanitizeText(body.title) : existing.title,
+        body.category !== undefined ? sanitizeText(body.category) : existing.category,
+        body.excerpt !== undefined ? sanitizeText(body.excerpt) : existing.excerpt,
+        body.content !== undefined ? sanitizeRichHtml(body.content) : existing.content,
+        body.image_url !== undefined ? sanitizeText(body.image_url) : existing.image_url,
+        body.author_name !== undefined ? sanitizeText(body.author_name) : existing.author_name,
+        body.read_time !== undefined ? sanitizeText(body.read_time) : existing.read_time,
+        body.status !== undefined ? (body.status === 'draft' ? 'draft' : 'publish') : existing.status,
+        id,
+      );
+      logActivity(user, 'update', 'blog', id, `Updated blog post #${id}`, ip);
+      return ok(res, db.prepare('SELECT * FROM blog_posts WHERE id = ?').get(id));
+    }
     if (blogIdMatch && req.method === 'DELETE') {
       const user = requireCap(req, res, 'ayuntra_manage_cms');
       if (!user) return;

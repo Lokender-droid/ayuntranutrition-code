@@ -252,6 +252,7 @@ export interface BlogPost {
   video_url?: string;
   author_name?: string;
   read_time?: string;
+  status?: 'publish' | 'draft';
   published_at: string;
 }
 

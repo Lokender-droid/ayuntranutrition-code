@@ -23,7 +23,7 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
             'callback'            => [$this, 'add_cart_item'],
             'permission_callback' => '__return_true',
         ]);
-        register_rest_route($this->namespace, '/cart/items/(?P<item_key>[a-zA-Z0-9_\-:]+)', [
+        register_rest_route($this->namespace, '/cart/items/(?P<item_key>[^/]+)', [
             [
                 'methods'             => WP_REST_Server::EDITABLE,
                 'callback'            => [$this, 'update_cart_item'],
@@ -163,7 +163,7 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
     }
 
     public function update_cart_item(WP_REST_Request $request): WP_REST_Response {
-        $key  = sanitize_text_field((string) $request->get_param('item_key'));
+        $key  = rawurldecode(sanitize_text_field((string) $request->get_param('item_key')));
         $body = (array) $request->get_json_params();
         $qty  = (int) ($body['quantity'] ?? 1);
 
@@ -190,7 +190,7 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
     }
 
     public function remove_cart_item(WP_REST_Request $request): WP_REST_Response {
-        $key = sanitize_text_field((string) $request->get_param('item_key'));
+        $key = rawurldecode(sanitize_text_field((string) $request->get_param('item_key')));
         $cart = $this->load_or_init_cart($request);
         unset($cart['items'][$key]);
         $this->persist_cart($cart);

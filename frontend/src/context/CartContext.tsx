@@ -100,6 +100,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       setCart(data);
       pushToast('Removed item from bag');
+    } catch (e: unknown) {
+      pushToast(e instanceof Error ? e.message : 'Unable to remove item', 'error');
     } finally {
       setLoading(false);
     }
