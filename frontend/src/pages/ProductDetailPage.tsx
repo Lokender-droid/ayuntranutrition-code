@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   BellRing,
   Check,
@@ -616,34 +617,82 @@ export const ProductDetailPage: React.FC = () => {
         </div>
       )}
 
-      {/* Per-Product FAQs Accordion */}
+      {/* Per-Product Animated FAQs */}
       {productFaqs.length > 0 && (
-        <section className="mt-14 pt-10 border-t border-[#E2D8C4] space-y-5">
-          <div>
-            <span className="text-xs font-bold uppercase tracking-widest text-[#9F5B2A]">Formulation Questions</span>
-            <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D] mt-1">
-              Frequently Asked Questions — {product.name}
-            </h2>
-          </div>
-          <div className="rounded-2xl border border-[#E2D8C4] bg-white divide-y divide-[#EFE7D8]">
-            {productFaqs.map((faq) => {
+        <section className="mt-14 pt-12 border-t border-[#E2D8C4] max-w-4xl mx-auto space-y-6">
+          <motion.h2
+            initial={{ opacity: 0, y: 14 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.4 }}
+            transition={{ duration: 0.45 }}
+            className="font-display text-2xl sm:text-4xl font-bold text-[#0F241D] text-center"
+          >
+            Frequently Asked Questions
+          </motion.h2>
+
+          <div className="space-y-3">
+            {productFaqs.map((faq, idx) => {
               const isOpen = openFaqId === faq.id;
               return (
-                <div key={faq.id} className="p-4 sm:p-5">
+                <motion.div
+                  key={faq.id}
+                  initial={{ opacity: 0, y: 14 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.25 }}
+                  transition={{ duration: 0.35, delay: Math.min(idx * 0.06, 0.3) }}
+                  className={`rounded-2xl border transition-all duration-300 ${
+                    isOpen
+                      ? 'border-[#0F241D] bg-white shadow-lg ring-1 ring-[#0F241D]/10'
+                      : 'border-[#E2D8C4] bg-[#FBF9F5]/80 hover:bg-white hover:border-[#C9933B]/60 hover:shadow-sm'
+                  }`}
+                >
                   <button
                     type="button"
+                    aria-expanded={isOpen}
                     onClick={() => setOpenFaqId(isOpen ? null : faq.id)}
-                    className="w-full flex items-center justify-between gap-4 text-left font-semibold text-sm sm:text-base text-[#0F241D] cursor-pointer"
+                    className="w-full flex items-center justify-between gap-4 p-4 sm:p-5 text-left cursor-pointer"
                   >
-                    <span>{faq.question}</span>
-                    <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <span
+                        className={`h-8 w-8 rounded-full text-xs font-bold inline-flex items-center justify-center shrink-0 transition-colors duration-300 ${
+                          isOpen ? 'bg-[#0F241D] text-[#E5BA68]' : 'bg-[#EFE7D8] text-[#0F241D]'
+                        }`}
+                      >
+                        {String(idx + 1).padStart(2, '0')}
+                      </span>
+                      <span className="font-semibold text-sm sm:text-base text-[#0F241D] leading-snug">
+                        {faq.question}
+                      </span>
+                    </div>
+                    <motion.span
+                      animate={{ rotate: isOpen ? 180 : 0 }}
+                      transition={{ duration: 0.28, ease: 'easeInOut' }}
+                      className={`h-8 w-8 rounded-full inline-flex items-center justify-center shrink-0 transition-colors ${
+                        isOpen ? 'bg-[#C9933B]/20 text-[#0F241D]' : 'bg-white border border-[#E2D8C4] text-[#4D5E57]'
+                      }`}
+                    >
+                      <ChevronDown className="h-4 w-4" />
+                    </motion.span>
                   </button>
-                  {isOpen && (
-                    <p className="mt-3 text-xs sm:text-sm text-[#4D5E57] leading-relaxed whitespace-pre-line">
-                      {faq.answer}
-                    </p>
-                  )}
-                </div>
+
+                  <AnimatePresence initial={false}>
+                    {isOpen && (
+                      <motion.div
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: 'auto', opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                        className="overflow-hidden"
+                      >
+                        <div className="px-4 sm:px-5 pb-5 pt-0 pl-[60px] sm:pl-[66px]">
+                          <p className="text-xs sm:text-sm text-[#4D5E57] leading-relaxed whitespace-pre-line border-l-2 border-[#C9933B]/60 pl-3.5">
+                            {faq.answer}
+                          </p>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </motion.div>
               );
             })}
           </div>
