@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, RefreshCw } from 'lucide-react';
+import { Eye, RefreshCw, Search } from 'lucide-react';
 import { apiRequest, formatINR } from '../../lib/api';
 import { useToast } from '../../context/ToastContext';
 import { Modal } from '../../components/ui/Modal';
@@ -11,20 +11,41 @@ export const AdminOrdersPage: React.FC = () => {
   const qc = useQueryClient();
   const { pushToast } = useToast();
   const [activeOrder, setActiveOrder] = useState<OrderRecord | null>(null);
+  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [statusVal, setStatusVal] = useState('processing');
   const [tracking, setTracking] = useState('');
   const [courier, setCourier] = useState('BlueDart Express');
+  const [note, setNote] = useState('');
+  const [isPublicNote, setIsPublicNote] = useState(true);
 
   const { data: orders = [] } = useQuery({
     queryKey: ['admin-orders'],
     queryFn: async () => (await apiRequest<OrderRecord[]>('/admin/orders')).data,
   });
 
+  const filteredOrders = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return orders.filter((o) => {
+      if (statusFilter !== 'all' && o.status !== statusFilter) return false;
+      if (!q) return true;
+      const fullName = `${o.billing?.first_name || ''} ${o.billing?.last_name || ''}`.toLowerCase();
+      return (
+        o.order_number.toLowerCase().includes(q) ||
+        fullName.includes(q) ||
+        (o.billing?.email || '').toLowerCase().includes(q) ||
+        (o.billing?.phone || '').toLowerCase().includes(q)
+      );
+    });
+  }, [orders, statusFilter, searchQuery]);
+
   const openOrder = (ord: OrderRecord) => {
     setActiveOrder(ord);
     setStatusVal(ord.status);
     setTracking(ord.tracking_number || '');
     setCourier(ord.courier_name || 'BlueDart Express');
+    setNote('');
+    setIsPublicNote(true);
   };
 
   const updateStatus = async (e: React.FormEvent) => {
@@ -32,7 +53,13 @@ export const AdminOrdersPage: React.FC = () => {
     if (!activeOrder) return;
     await apiRequest(`/admin/orders/${activeOrder.id}/status`, {
       method: 'PATCH',
-      body: JSON.stringify({ status: statusVal, tracking_number: tracking, courier_name: courier }),
+      body: JSON.stringify({
+        status: statusVal,
+        tracking_number: tracking,
+        courier_name: courier,
+        note: note || undefined,
+        is_public: isPublicNote,
+      }),
     });
     await qc.invalidateQueries({ queryKey: ['admin-orders'] });
     pushToast(`Order ${activeOrder.order_number} updated to ${statusVal}`);
@@ -52,9 +79,37 @@ export const AdminOrdersPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D]">Order Management</h1>
-        <p className="text-xs sm:text-sm text-[#4D5E57]">Manage fulfillment, AWB tracking numbers, status history, and refunds.</p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D]">Order Management</h1>
+          <p className="text-xs sm:text-sm text-[#4D5E57]">Manage fulfillment, AWB tracking numbers, status history, and refunds.</p>
+        </div>
+        <div className="relative w-full sm:w-64">
+          <Search className="h-4 w-4 text-[#4D5E57] absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search order #, customer, phone..."
+            className="w-full min-h-[40px] rounded-full border border-[#D4CBB8] bg-white pl-9 pr-3 text-xs"
+          />
+        </div>
+      </div>
+
+      {/* Status Filter Tabs (EC-20) */}
+      <div className="flex flex-wrap gap-2">
+        {['all', 'pending', 'processing', 'shipped', 'delivered', 'cancelled', 'refunded'].map((st) => (
+          <button
+            key={st}
+            type="button"
+            onClick={() => setStatusFilter(st)}
+            className={`min-h-[34px] rounded-full px-3.5 text-xs font-semibold capitalize cursor-pointer ${
+              statusFilter === st ? 'bg-[#0F241D] text-white' : 'bg-[#EFE7D8] text-[#111D18] hover:bg-[#E2D8C4]'
+            }`}
+          >
+            {st} ({st === 'all' ? orders.length : orders.filter((o) => o.status === st).length})
+          </button>
+        ))}
       </div>
 
       <div className="rounded-2xl border border-[#E2D8C4] bg-white overflow-x-auto">
@@ -70,7 +125,7 @@ export const AdminOrdersPage: React.FC = () => {
             </tr>
           </thead>
           <tbody className="divide-y divide-[#EFE7D8]">
-            {orders.map((o) => (
+            {filteredOrders.map((o) => (
               <tr key={o.id}>
                 <td className="p-3.5 font-bold text-[#0F241D]">{o.order_number}</td>
                 <td className="p-3.5 text-xs sm:text-sm">
@@ -119,6 +174,24 @@ export const AdminOrdersPage: React.FC = () => {
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-semibold mb-1">Tracking Number (AWB)</label>
                   <input value={tracking} onChange={(e) => setTracking(e.target.value)} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold mb-1">Activity Note</label>
+                  <input
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder="Optional shipment or internal handoff note..."
+                    className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+                  />
+                  <label className="mt-2 inline-flex items-center gap-2 text-xs text-[#4D5E57] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isPublicNote}
+                      onChange={(e) => setIsPublicNote(e.target.checked)}
+                      className="h-4 w-4 accent-[#0F241D]"
+                    />
+                    Visible to customer on Order Tracking (uncheck for internal staff note)
+                  </label>
                 </div>
               </div>
               <div className="flex flex-wrap justify-between gap-2 pt-2">

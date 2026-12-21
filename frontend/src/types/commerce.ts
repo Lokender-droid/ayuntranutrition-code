@@ -57,6 +57,16 @@ export interface SupplementFact {
   dv: string;
 }
 
+export interface ProductReview {
+  id: number;
+  author_name: string;
+  rating: number;
+  title?: string;
+  comment: string;
+  verified_purchase?: boolean | number;
+  created_at: string;
+}
+
 export interface Product {
   id: number;
   name: string;
@@ -86,6 +96,7 @@ export interface Product {
   seo_description?: string;
   supplement_facts?: SupplementFact[];
   related?: Product[];
+  reviews?: ProductReview[];
   deleted_at?: string | null;
 }
 
@@ -114,6 +125,7 @@ export interface CartState {
   tax_total: number;
   shipping_total: number;
   cod_fee: number;
+  cod_available?: boolean;
   grand_total: number;
   free_shipping_threshold?: number;
   estimated_days?: string;
@@ -219,6 +231,7 @@ export interface OrderRecord {
   tax_total: number;
   shipping_total: number;
   cod_fee: number;
+  cod_available?: boolean;
   grand_total: number;
   coupon_code?: string | null;
   tracking_number?: string;

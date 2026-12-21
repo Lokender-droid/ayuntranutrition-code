@@ -7,6 +7,7 @@ import { CreditCard, Lock, ShieldCheck, Truck } from 'lucide-react';
 import { apiRequest, formatINR } from '../lib/api';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
+import { useBootstrap } from '../hooks/useBootstrap';
 import { useToast } from '../context/ToastContext';
 import { Breadcrumbs } from '../components/ui/Breadcrumbs';
 import { SeoHead } from '../components/ui/SeoHead';
@@ -29,6 +30,7 @@ type CheckoutFormValues = z.infer<typeof checkoutSchema>;
 export const CheckoutPage: React.FC = () => {
   const { cart, refreshCart } = useCart();
   const { user } = useAuth();
+  const { data: bootstrap } = useBootstrap();
   const { pushToast } = useToast();
   const navigate = useNavigate();
 
@@ -63,6 +65,19 @@ export const CheckoutPage: React.FC = () => {
   });
 
   const watchedState = watch('state');
+
+  const razorpayEnabled = bootstrap?.settings?.razorpay_enabled !== false;
+  const codEnabledSetting = bootstrap?.settings?.cod_enabled !== false;
+  const codZoneAvailable = quote.cod_available !== false;
+  const canUseCod = codEnabledSetting && codZoneAvailable;
+
+  useEffect(() => {
+    if (paymentMethod === 'cod' && !canUseCod && razorpayEnabled) {
+      setPaymentMethod('razorpay');
+    } else if (paymentMethod === 'razorpay' && !razorpayEnabled && canUseCod) {
+      setPaymentMethod('cod');
+    }
+  }, [paymentMethod, canUseCod, razorpayEnabled]);
 
   useEffect(() => {
     let active = true;
@@ -243,34 +258,50 @@ export const CheckoutPage: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
                 type="button"
+                disabled={!razorpayEnabled}
                 onClick={() => setPaymentMethod('razorpay')}
-                className={`rounded-2xl border p-4 text-left cursor-pointer transition-all ${
-                  paymentMethod === 'razorpay'
-                    ? 'border-[#0F241D] bg-[#0F241D]/5 ring-2 ring-[#0F241D]'
-                    : 'border-[#D4CBB8]'
+                className={`rounded-2xl border p-4 text-left transition-all ${
+                  !razorpayEnabled
+                    ? 'border-[#E2D8C4] opacity-50 cursor-not-allowed bg-[#F4EFE6]'
+                    : paymentMethod === 'razorpay'
+                      ? 'border-[#0F241D] bg-[#0F241D]/5 ring-2 ring-[#0F241D] cursor-pointer'
+                      : 'border-[#D4CBB8] cursor-pointer'
                 }`}
               >
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-sm text-[#0F241D]">Razorpay Secure</span>
                   <CreditCard className="h-5 w-5 text-[#9F5B2A]" />
                 </div>
-                <p className="text-xs text-[#4D5E57] mt-1">UPI, Credit/Debit Cards, NetBanking • Zero extra fee</p>
+                <p className="text-xs text-[#4D5E57] mt-1">
+                  {razorpayEnabled
+                    ? 'UPI, Credit/Debit Cards, NetBanking • Zero extra fee'
+                    : 'Currently disabled by store administrator'}
+                </p>
               </button>
 
               <button
                 type="button"
+                disabled={!canUseCod}
                 onClick={() => setPaymentMethod('cod')}
-                className={`rounded-2xl border p-4 text-left cursor-pointer transition-all ${
-                  paymentMethod === 'cod'
-                    ? 'border-[#0F241D] bg-[#0F241D]/5 ring-2 ring-[#0F241D]'
-                    : 'border-[#D4CBB8]'
+                className={`rounded-2xl border p-4 text-left transition-all ${
+                  !canUseCod
+                    ? 'border-[#E2D8C4] opacity-50 cursor-not-allowed bg-[#F4EFE6]'
+                    : paymentMethod === 'cod'
+                      ? 'border-[#0F241D] bg-[#0F241D]/5 ring-2 ring-[#0F241D] cursor-pointer'
+                      : 'border-[#D4CBB8] cursor-pointer'
                 }`}
               >
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-sm text-[#0F241D]">Cash on Delivery</span>
                   <Truck className="h-5 w-5 text-[#9F5B2A]" />
                 </div>
-                <p className="text-xs text-[#4D5E57] mt-1">Pay via Cash or UPI at doorstep (+₹49 COD handling)</p>
+                <p className="text-xs text-[#4D5E57] mt-1">
+                  {!codEnabledSetting
+                    ? 'COD is currently disabled in Store Settings'
+                    : !codZoneAvailable
+                      ? 'Not serviceable for the selected shipping state'
+                      : 'Pay via Cash or UPI at doorstep (+₹49 COD handling)'}
+                </p>
               </button>
             </div>
           </section>

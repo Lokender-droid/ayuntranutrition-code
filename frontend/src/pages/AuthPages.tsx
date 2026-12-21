@@ -3,10 +3,12 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Lock, UserCheck } from 'lucide-react';
+import { Lock, MailCheck, UserCheck } from 'lucide-react';
+import { apiRequest } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { SeoHead } from '../components/ui/SeoHead';
+import { Modal } from '../components/ui/Modal';
 
 const loginSchema = z.object({
   email: z.string().email('Valid email required'),
@@ -25,6 +27,52 @@ export const LoginPage: React.FC = () => {
   const { pushToast } = useToast();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetStep, setResetStep] = useState<'request' | 'confirm'>('request');
+  const [resetToken, setResetToken] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
+
+  const handleRequestReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResetBusy(true);
+    try {
+      const { data } = await apiRequest<{ sent: boolean; message: string; dev_reset_token?: string }>(
+        '/auth/forgot-password',
+        { method: 'POST', body: JSON.stringify({ email: resetEmail }) },
+      );
+      if (data.dev_reset_token) {
+        setResetToken(data.dev_reset_token);
+      }
+      setResetStep('confirm');
+      pushToast(data.message);
+    } catch (err: unknown) {
+      pushToast(err instanceof Error ? err.message : 'Could not request reset', 'error');
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
+  const handleConfirmReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResetBusy(true);
+    try {
+      await apiRequest('/auth/reset-password', {
+        method: 'POST',
+        body: JSON.stringify({ token: resetToken, new_password: newPassword }),
+      });
+      pushToast('Password reset successfully. Please sign in.');
+      setForgotOpen(false);
+      setResetStep('request');
+      setResetToken('');
+      setNewPassword('');
+    } catch (err: unknown) {
+      pushToast(err instanceof Error ? err.message : 'Password reset failed', 'error');
+    } finally {
+      setResetBusy(false);
+    }
+  };
 
   const { register, handleSubmit, setValue, formState: { errors } } = useForm<z.infer<typeof loginSchema>>({
     resolver: zodResolver(loginSchema),
@@ -65,7 +113,19 @@ export const LoginPage: React.FC = () => {
             {errors.email && <p className="text-xs text-red-700 mt-1">{errors.email.message}</p>}
           </div>
           <div>
-            <label className="block text-xs font-semibold text-[#111D18] mb-1">Password</label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-semibold text-[#111D18]">Password</label>
+              <button
+                type="button"
+                onClick={() => {
+                  setResetStep('request');
+                  setForgotOpen(true);
+                }}
+                className="text-xs font-semibold text-[#9F5B2A] hover:underline cursor-pointer"
+              >
+                Forgot password?
+              </button>
+            </div>
             <input type="password" {...register('password')} className="w-full min-h-[44px] rounded-xl border border-[#D4CBB8] px-3.5 text-sm" />
             {errors.password && <p className="text-xs text-red-700 mt-1">{errors.password.message}</p>}
           </div>
@@ -106,6 +166,70 @@ export const LoginPage: React.FC = () => {
           </Link>
         </p>
       </div>
+
+      <Modal open={forgotOpen} onClose={() => setForgotOpen(false)} title="Reset Account Password">
+        {resetStep === 'request' ? (
+          <form onSubmit={handleRequestReset} className="space-y-4">
+            <div className="flex items-center gap-2 text-xs text-[#4D5E57]">
+              <MailCheck className="h-4 w-4 text-[#9F5B2A] shrink-0" />
+              <span>Enter your registered email to receive a reset token.</span>
+            </div>
+            <input
+              type="email"
+              required
+              value={resetEmail}
+              onChange={(e) => setResetEmail(e.target.value)}
+              placeholder="you@example.com"
+              className="w-full min-h-[44px] rounded-xl border border-[#D4CBB8] px-3.5 text-sm"
+            />
+            <button
+              type="submit"
+              disabled={resetBusy}
+              className="min-h-[44px] w-full rounded-full bg-[#0F241D] text-xs font-bold text-white cursor-pointer"
+            >
+              {resetBusy ? 'Sending...' : 'Send Reset Token'}
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleConfirmReset} className="space-y-3">
+            <p className="text-xs text-[#4D5E57]">
+              Enter the reset token and choose a new password (minimum 8 characters).
+            </p>
+            <input
+              required
+              value={resetToken}
+              onChange={(e) => setResetToken(e.target.value)}
+              placeholder="Reset token"
+              className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm font-mono"
+            />
+            <input
+              type="password"
+              required
+              minLength={8}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="New password (8+ characters)"
+              className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setResetStep('request')}
+                className="min-h-[42px] rounded-full border border-[#D4CBB8] px-4 text-xs font-semibold cursor-pointer"
+              >
+                Back
+              </button>
+              <button
+                type="submit"
+                disabled={resetBusy}
+                className="flex-1 min-h-[42px] rounded-full bg-[#0F241D] text-xs font-bold text-white cursor-pointer"
+              >
+                {resetBusy ? 'Updating...' : 'Update Password'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 };
@@ -115,6 +239,52 @@ export const RegisterPage: React.FC = () => {
   const { pushToast } = useToast();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetStep, setResetStep] = useState<'request' | 'confirm'>('request');
+  const [resetToken, setResetToken] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
+
+  const handleRequestReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResetBusy(true);
+    try {
+      const { data } = await apiRequest<{ sent: boolean; message: string; dev_reset_token?: string }>(
+        '/auth/forgot-password',
+        { method: 'POST', body: JSON.stringify({ email: resetEmail }) },
+      );
+      if (data.dev_reset_token) {
+        setResetToken(data.dev_reset_token);
+      }
+      setResetStep('confirm');
+      pushToast(data.message);
+    } catch (err: unknown) {
+      pushToast(err instanceof Error ? err.message : 'Could not request reset', 'error');
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
+  const handleConfirmReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResetBusy(true);
+    try {
+      await apiRequest('/auth/reset-password', {
+        method: 'POST',
+        body: JSON.stringify({ token: resetToken, new_password: newPassword }),
+      });
+      pushToast('Password reset successfully. Please sign in.');
+      setForgotOpen(false);
+      setResetStep('request');
+      setResetToken('');
+      setNewPassword('');
+    } catch (err: unknown) {
+      pushToast(err instanceof Error ? err.message : 'Password reset failed', 'error');
+    } finally {
+      setResetBusy(false);
+    }
+  };
 
   const { register, handleSubmit, formState: { errors } } = useForm<z.infer<typeof registerSchema>>({
     resolver: zodResolver(registerSchema),
@@ -160,7 +330,19 @@ export const RegisterPage: React.FC = () => {
             {errors.phone && <p className="text-xs text-red-700 mt-1">{errors.phone.message}</p>}
           </div>
           <div>
-            <label className="block text-xs font-semibold text-[#111D18] mb-1">Password</label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-semibold text-[#111D18]">Password</label>
+              <button
+                type="button"
+                onClick={() => {
+                  setResetStep('request');
+                  setForgotOpen(true);
+                }}
+                className="text-xs font-semibold text-[#9F5B2A] hover:underline cursor-pointer"
+              >
+                Forgot password?
+              </button>
+            </div>
             <input type="password" {...register('password')} className="w-full min-h-[44px] rounded-xl border border-[#D4CBB8] px-3.5 text-sm" />
             {errors.password && <p className="text-xs text-red-700 mt-1">{errors.password.message}</p>}
           </div>

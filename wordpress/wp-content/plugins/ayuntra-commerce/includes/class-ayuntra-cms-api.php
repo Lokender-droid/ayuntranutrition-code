@@ -70,6 +70,21 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
             'callback'            => [$this, 'logout_user'],
             'permission_callback' => '__return_true',
         ]);
+        register_rest_route($this->namespace, '/auth/forgot-password', [
+            'methods'             => WP_REST_Server::CREATABLE,
+            'callback'            => [$this, 'forgot_password'],
+            'permission_callback' => '__return_true',
+        ]);
+        register_rest_route($this->namespace, '/auth/reset-password', [
+            'methods'             => WP_REST_Server::CREATABLE,
+            'callback'            => [$this, 'reset_password'],
+            'permission_callback' => '__return_true',
+        ]);
+        register_rest_route($this->namespace, '/account/change-password', [
+            'methods'             => WP_REST_Server::CREATABLE,
+            'callback'            => [$this, 'change_password'],
+            'permission_callback' => fn() => $this->require_logged_in(),
+        ]);
         register_rest_route($this->namespace, '/auth/me', [
             'methods'             => WP_REST_Server::READABLE,
             'callback'            => [$this, 'get_me'],
@@ -169,7 +184,7 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
             'permission_callback' => fn() => $this->require_capability('ayuntra_manage_cms'),
         ]);
 
-        // Shipping Rules, Coupons, Media, Settings, Users, Logs
+        // Shipping Rules, Coupons, Blog, Customers, Export, Media, Settings, Users, Logs
         register_rest_route($this->namespace, '/admin/shipping-rules', [
             [
                 'methods'             => WP_REST_Server::READABLE,
@@ -181,6 +196,69 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
                 'callback'            => [$this, 'admin_create_shipping'],
                 'permission_callback' => fn() => $this->require_capability('ayuntra_manage_shipping'),
             ],
+        ]);
+        register_rest_route($this->namespace, '/admin/shipping-rules/(?P<id>\d+)', [
+            [
+                'methods'             => WP_REST_Server::EDITABLE,
+                'callback'            => [$this, 'admin_update_shipping'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_shipping'),
+            ],
+            [
+                'methods'             => WP_REST_Server::DELETABLE,
+                'callback'            => [$this, 'admin_delete_shipping'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_shipping'),
+            ],
+        ]);
+        register_rest_route($this->namespace, '/admin/coupons', [
+            [
+                'methods'             => WP_REST_Server::READABLE,
+                'callback'            => [$this, 'admin_list_coupons'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_marketing'),
+            ],
+            [
+                'methods'             => WP_REST_Server::CREATABLE,
+                'callback'            => [$this, 'admin_create_coupon'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_marketing'),
+            ],
+        ]);
+        register_rest_route($this->namespace, '/admin/coupons/(?P<id>\d+)', [
+            [
+                'methods'             => WP_REST_Server::EDITABLE,
+                'callback'            => [$this, 'admin_update_coupon'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_marketing'),
+            ],
+            [
+                'methods'             => WP_REST_Server::DELETABLE,
+                'callback'            => [$this, 'admin_delete_coupon'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_marketing'),
+            ],
+        ]);
+        register_rest_route($this->namespace, '/admin/blog', [
+            [
+                'methods'             => WP_REST_Server::READABLE,
+                'callback'            => [$this, 'admin_list_blog'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_cms'),
+            ],
+            [
+                'methods'             => WP_REST_Server::CREATABLE,
+                'callback'            => [$this, 'admin_create_blog'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_cms'),
+            ],
+        ]);
+        register_rest_route($this->namespace, '/admin/blog/(?P<id>\d+)', [
+            'methods'             => WP_REST_Server::DELETABLE,
+            'callback'            => [$this, 'admin_delete_blog'],
+            'permission_callback' => fn() => $this->require_capability('ayuntra_manage_cms'),
+        ]);
+        register_rest_route($this->namespace, '/admin/customers', [
+            'methods'             => WP_REST_Server::READABLE,
+            'callback'            => [$this, 'admin_list_customers'],
+            'permission_callback' => fn() => $this->require_capability('ayuntra_access_admin'),
+        ]);
+        register_rest_route($this->namespace, '/admin/export/(?P<entity>products|orders|customers)', [
+            'methods'             => WP_REST_Server::READABLE,
+            'callback'            => [$this, 'admin_export_entity'],
+            'permission_callback' => fn() => $this->require_capability('ayuntra_access_admin'),
         ]);
         register_rest_route($this->namespace, '/admin/media', [
             'methods'             => WP_REST_Server::READABLE,
@@ -245,14 +323,18 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
         }
 
         $nav = $wpdb->get_results(
-            "SELECT id, title, subtitle, meta_json FROM {$wpdb->prefix}ayuntra_cms_items WHERE item_type = 'nav_item' AND is_active = 1 AND deleted_at IS NULL ORDER BY sort_order ASC",
+            "SELECT id, slug, title, subtitle, body AS url, media_url, meta_json, sort_order, is_active FROM {$wpdb->prefix}ayuntra_cms_items WHERE item_type = 'nav_item' AND is_active = 1 AND deleted_at IS NULL ORDER BY sort_order ASC",
             ARRAY_A
-        );
+        ) ?: [];
+        foreach ($nav as &$n) {
+            $n['meta'] = json_decode((string) ($n['meta_json'] ?? '{}'), true) ?: [];
+            unset($n['meta_json']);
+        }
 
         return $this->ok([
             'settings'  => $settings,
             'sections'  => $sections,
-            'nav_items' => $nav ?: [],
+            'nav_items' => $nav,
         ]);
     }
 
@@ -415,10 +497,74 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
         if (!empty($body['name'])) {
             wp_update_user(['ID' => $uid, 'display_name' => $body['name']]);
         }
-        if (!empty($body['phone'])) {
-            update_user_meta($uid, 'billing_phone', $body['phone']);
+        if (array_key_exists('phone', $body)) {
+            update_user_meta($uid, 'billing_phone', sanitize_text_field((string) $body['phone']));
+        }
+        if (!empty($body['address']) && is_array($body['address'])) {
+            $addr = $body['address'];
+            foreach (['address_1', 'city', 'state', 'postcode'] as $field) {
+                if (array_key_exists($field, $addr)) {
+                    update_user_meta($uid, "billing_{$field}", sanitize_text_field((string) $addr[$field]));
+                    update_user_meta($uid, "shipping_{$field}", sanitize_text_field((string) $addr[$field]));
+                }
+            }
         }
         return $this->ok($this->serialize_user(get_userdata($uid)));
+    }
+
+    public function forgot_password(WP_REST_Request $request): WP_REST_Response {
+        if (!Ayuntra_Security::check_rate_limit('forgot_pw', 10, 60)) {
+            return $this->fail('rate_limited', 'Too many requests.', 429);
+        }
+        $body = (array) $request->get_json_params();
+        $email = sanitize_email((string) ($body['email'] ?? ''));
+        $user = get_user_by('email', $email);
+        if ($user instanceof WP_User) {
+            $key = get_password_reset_key($user);
+            if (!is_wp_error($key)) {
+                $token = $user->user_login . ':' . $key;
+                wp_mail($user->user_email, 'Ayuntra Nutrition Password Reset', "Your reset token is: {$token}");
+                set_transient('ayuntra_pw_reset_' . md5($token), $user->ID, 30 * MINUTE_IN_SECONDS);
+            }
+        }
+        return $this->ok([
+            'sent'    => true,
+            'message' => 'If an account matches this email, password reset instructions have been sent.',
+        ]);
+    }
+
+    public function reset_password(WP_REST_Request $request): WP_REST_Response {
+        $body = (array) $request->get_json_params();
+        $token = trim(sanitize_text_field((string) ($body['token'] ?? '')));
+        $new_pw = (string) ($body['new_password'] ?? '');
+        if ($token === '' || strlen($new_pw) < 8) {
+            return $this->fail('validation_error', 'Reset token and password (8+ chars) required.', 422);
+        }
+        $parts = explode(':', $token, 2);
+        if (count($parts) !== 2) {
+            return $this->fail('invalid_token', 'Reset token is invalid or expired.', 400);
+        }
+        $user = check_password_reset_key($parts[1], $parts[0]);
+        if (is_wp_error($user)) {
+            return $this->fail('invalid_token', 'Reset token is invalid or expired.', 400);
+        }
+        reset_password($user, $new_pw);
+        return $this->ok(['reset' => true]);
+    }
+
+    public function change_password(WP_REST_Request $request): WP_REST_Response {
+        $user = wp_get_current_user();
+        $body = (array) $request->get_json_params();
+        $current_pw = (string) ($body['current_password'] ?? '');
+        $new_pw = (string) ($body['new_password'] ?? '');
+        if (!$user || !wp_check_password($current_pw, $user->user_pass, $user->ID)) {
+            return $this->fail('invalid_credentials', 'Current password is incorrect.', 401);
+        }
+        if (strlen($new_pw) < 8) {
+            return $this->fail('validation_error', 'New password must be at least 8 characters.', 422);
+        }
+        wp_set_password($new_pw, $user->ID);
+        return $this->ok(['updated' => true]);
     }
 
     public function get_wishlist(): WP_REST_Response {
@@ -577,6 +723,7 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
             'body'       => Ayuntra_Security::sanitize_rich_html((string) ($body['body'] ?? '')),
             'media_url'  => esc_url_raw((string) ($body['media_url'] ?? '')),
             'meta_json'  => wp_json_encode(Ayuntra_Security::sanitize_recursive((array) ($body['meta'] ?? []))),
+            'sort_order' => (int) ($body['sort_order'] ?? 0),
             'is_active'  => (int) ($body['is_active'] ?? 1),
             'updated_at' => current_time('mysql'),
         ], ['id' => $id, 'item_type' => $type]);
@@ -615,16 +762,229 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
             'name'                    => $body['name'] ?? 'Shipping Rule',
             'country_code'            => 'IN',
             'state_codes'             => $body['state_codes'] ?? '*',
+            'min_order_amount'        => (float) ($body['min_order_amount'] ?? 0),
+            'max_order_amount'        => isset($body['max_order_amount']) && $body['max_order_amount'] !== '' ? (float) $body['max_order_amount'] : null,
             'flat_rate'               => (float) ($body['flat_rate'] ?? 0),
-            'free_shipping_threshold' => isset($body['free_shipping_threshold']) ? (float) $body['free_shipping_threshold'] : null,
-            'cod_available'           => (int) ($body['cod_available'] ?? 1),
+            'free_shipping_threshold' => isset($body['free_shipping_threshold']) && $body['free_shipping_threshold'] !== '' ? (float) $body['free_shipping_threshold'] : null,
+            'cod_available'           => !empty($body['cod_available']) || !array_key_exists('cod_available', $body) ? 1 : 0,
             'cod_fee'                 => (float) ($body['cod_fee'] ?? 0),
             'estimated_days'          => $body['estimated_days'] ?? '2-4 business days',
-            'is_active'               => 1,
+            'is_active'               => !array_key_exists('is_active', $body) || !empty($body['is_active']) ? 1 : 0,
             'created_at'              => $now,
             'updated_at'              => $now,
         ]);
-        return $this->ok(['id' => (int) $wpdb->insert_id], [], 201);
+        $id = (int) $wpdb->insert_id;
+        return $this->ok($wpdb->get_row($wpdb->prepare("SELECT * FROM {$wpdb->prefix}ayuntra_shipping_rules WHERE id = %d", $id), ARRAY_A), [], 201);
+    }
+
+    public function admin_update_shipping(WP_REST_Request $request): WP_REST_Response {
+        global $wpdb;
+        $id = (int) $request->get_param('id');
+        $table = "{$wpdb->prefix}ayuntra_shipping_rules";
+        $existing = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE id = %d AND deleted_at IS NULL", $id), ARRAY_A);
+        if (!$existing) {
+            return $this->fail('not_found', 'Shipping rule not found.', 404);
+        }
+        $body = Ayuntra_Security::sanitize_recursive((array) $request->get_json_params());
+        $wpdb->update($table, [
+            'name'                    => $body['name'] ?? $existing['name'],
+            'state_codes'             => $body['state_codes'] ?? $existing['state_codes'],
+            'min_order_amount'        => array_key_exists('min_order_amount', $body) ? (float) $body['min_order_amount'] : (float) $existing['min_order_amount'],
+            'max_order_amount'        => array_key_exists('max_order_amount', $body) ? ($body['max_order_amount'] !== '' && $body['max_order_amount'] !== null ? (float) $body['max_order_amount'] : null) : $existing['max_order_amount'],
+            'flat_rate'               => array_key_exists('flat_rate', $body) ? (float) $body['flat_rate'] : (float) $existing['flat_rate'],
+            'free_shipping_threshold' => array_key_exists('free_shipping_threshold', $body) ? ($body['free_shipping_threshold'] !== '' && $body['free_shipping_threshold'] !== null ? (float) $body['free_shipping_threshold'] : null) : $existing['free_shipping_threshold'],
+            'cod_available'           => array_key_exists('cod_available', $body) ? (!empty($body['cod_available']) ? 1 : 0) : (int) $existing['cod_available'],
+            'cod_fee'                 => array_key_exists('cod_fee', $body) ? (float) $body['cod_fee'] : (float) $existing['cod_fee'],
+            'estimated_days'          => $body['estimated_days'] ?? $existing['estimated_days'],
+            'is_active'               => array_key_exists('is_active', $body) ? (!empty($body['is_active']) ? 1 : 0) : (int) $existing['is_active'],
+            'updated_at'              => current_time('mysql'),
+        ], ['id' => $id]);
+        Ayuntra_Security::log_activity('update', 'shipping_rule', (string) $id, "Updated shipping rule #{$id}");
+        return $this->ok($wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE id = %d", $id), ARRAY_A));
+    }
+
+    public function admin_delete_shipping(WP_REST_Request $request): WP_REST_Response {
+        global $wpdb;
+        $id = (int) $request->get_param('id');
+        $wpdb->update("{$wpdb->prefix}ayuntra_shipping_rules", ['deleted_at' => current_time('mysql')], ['id' => $id]);
+        Ayuntra_Security::log_activity('soft_delete', 'shipping_rule', (string) $id, "Deleted shipping rule #{$id}");
+        return $this->ok(['id' => $id, 'deleted' => true]);
+    }
+
+    public function admin_list_coupons(): WP_REST_Response {
+        $posts = get_posts([
+            'post_type'      => 'shop_coupon',
+            'post_status'    => ['publish', 'draft'],
+            'posts_per_page' => 100,
+        ]);
+        $out = [];
+        foreach ($posts as $p) {
+            if (!class_exists('WC_Coupon')) {
+                continue;
+            }
+            $c = new WC_Coupon($p->ID);
+            $exp = $c->get_date_expires();
+            $out[] = [
+                'id'             => $c->get_id(),
+                'code'           => strtoupper($c->get_code()),
+                'discount_type'  => $c->get_discount_type() === 'percent' ? 'percent' : 'fixed',
+                'amount'         => (float) $c->get_amount(),
+                'minimum_amount' => (float) $c->get_minimum_amount(),
+                'max_uses'       => $c->get_usage_limit() ?: null,
+                'used_count'     => (int) $c->get_usage_count(),
+                'expires_at'     => $exp ? $exp->date('Y-m-d') : null,
+                'is_active'      => $p->post_status === 'publish' ? 1 : 0,
+                'created_at'     => $p->post_date_gmt,
+            ];
+        }
+        return $this->ok($out);
+    }
+
+    public function admin_create_coupon(WP_REST_Request $request): WP_REST_Response {
+        if (!class_exists('WC_Coupon')) {
+            return $this->fail('woocommerce_missing', 'WooCommerce is not active.', 503);
+        }
+        $body = (array) $request->get_json_params();
+        $code = strtoupper(sanitize_text_field((string) ($body['code'] ?? '')));
+        if ($code === '') {
+            return $this->fail('validation_error', 'Coupon code is required.', 422);
+        }
+        $coupon = new WC_Coupon();
+        $this->hydrate_and_save_coupon($coupon, $body, $code);
+        Ayuntra_Security::log_activity('create', 'coupon', (string) $coupon->get_id(), "Created coupon {$code}");
+        return $this->ok(['id' => $coupon->get_id(), 'code' => $code], [], 201);
+    }
+
+    public function admin_update_coupon(WP_REST_Request $request): WP_REST_Response {
+        if (!class_exists('WC_Coupon')) {
+            return $this->fail('woocommerce_missing', 'WooCommerce is not active.', 503);
+        }
+        $id = (int) $request->get_param('id');
+        $coupon = new WC_Coupon($id);
+        if ($coupon->get_id() <= 0) {
+            return $this->fail('not_found', 'Coupon not found.', 404);
+        }
+        $body = (array) $request->get_json_params();
+        $code = isset($body['code']) ? strtoupper(sanitize_text_field((string) $body['code'])) : $coupon->get_code();
+        $this->hydrate_and_save_coupon($coupon, $body, $code);
+        Ayuntra_Security::log_activity('update', 'coupon', (string) $id, "Updated coupon #{$id}");
+        return $this->ok(['id' => $id, 'updated' => true]);
+    }
+
+    public function admin_delete_coupon(WP_REST_Request $request): WP_REST_Response {
+        $id = (int) $request->get_param('id');
+        wp_trash_post($id);
+        Ayuntra_Security::log_activity('soft_delete', 'coupon', (string) $id, "Deleted coupon #{$id}");
+        return $this->ok(['id' => $id, 'deleted' => true]);
+    }
+
+    private function hydrate_and_save_coupon(WC_Coupon $coupon, array $body, string $code): void {
+        $coupon->set_code($code);
+        if (isset($body['discount_type'])) {
+            $coupon->set_discount_type($body['discount_type'] === 'fixed' ? 'fixed_cart' : 'percent');
+        }
+        if (isset($body['amount'])) {
+            $coupon->set_amount((string) (float) $body['amount']);
+        }
+        if (isset($body['minimum_amount'])) {
+            $coupon->set_minimum_amount((string) (float) $body['minimum_amount']);
+        }
+        if (array_key_exists('max_uses', $body)) {
+            $coupon->set_usage_limit($body['max_uses'] ? (int) $body['max_uses'] : 0);
+        }
+        if (array_key_exists('expires_at', $body)) {
+            $coupon->set_date_expires(!empty($body['expires_at']) ? sanitize_text_field((string) $body['expires_at']) : null);
+        }
+        $coupon->save();
+        if (array_key_exists('is_active', $body)) {
+            wp_update_post([
+                'ID'          => $coupon->get_id(),
+                'post_status' => !empty($body['is_active']) ? 'publish' : 'draft',
+            ]);
+        }
+    }
+
+    public function admin_list_blog(WP_REST_Request $request): WP_REST_Response {
+        $posts = get_posts(['post_type' => 'post', 'post_status' => ['publish', 'draft'], 'posts_per_page' => 100]);
+        $out = array_map(fn($p) => [
+            'id'         => $p->ID,
+            'title'      => $p->post_title,
+            'slug'       => $p->post_name,
+            'excerpt'    => wp_trim_words($p->post_content, 24),
+            'content'    => $p->post_content,
+            'image_url'  => (string) get_the_post_thumbnail_url($p->ID, 'large'),
+            'status'     => $p->post_status,
+            'created_at' => $p->post_date_gmt,
+        ], $posts);
+        return $this->ok($out);
+    }
+
+    public function admin_create_blog(WP_REST_Request $request): WP_REST_Response {
+        $body = (array) $request->get_json_params();
+        $title = sanitize_text_field((string) ($body['title'] ?? ''));
+        if ($title === '') {
+            return $this->fail('validation_error', 'Blog title is required.', 422);
+        }
+        $id = wp_insert_post([
+            'post_title'   => $title,
+            'post_name'    => sanitize_title((string) ($body['slug'] ?? $title)),
+            'post_content' => Ayuntra_Security::sanitize_rich_html((string) ($body['content'] ?? '')),
+            'post_excerpt' => sanitize_textarea_field((string) ($body['excerpt'] ?? '')),
+            'post_status'  => 'publish',
+            'post_type'    => 'post',
+        ]);
+        if (is_wp_error($id)) {
+            return $this->fail('blog_create_failed', $id->get_error_message(), 400);
+        }
+        return $this->ok(['id' => (int) $id, 'title' => $title], [], 201);
+    }
+
+    public function admin_delete_blog(WP_REST_Request $request): WP_REST_Response {
+        $id = (int) $request->get_param('id');
+        wp_trash_post($id);
+        return $this->ok(['id' => $id, 'deleted' => true]);
+    }
+
+    public function admin_list_customers(): WP_REST_Response {
+        $users = get_users(['role' => 'customer', 'number' => 200]);
+        $out = [];
+        foreach ($users as $u) {
+            $out[] = array_merge($this->serialize_user($u), [
+                'order_count' => function_exists('wc_get_customer_order_count') ? (int) wc_get_customer_order_count($u->ID) : 0,
+                'total_spent' => function_exists('wc_get_customer_total_spent') ? (float) wc_get_customer_total_spent($u->ID) : 0.0,
+            ]);
+        }
+        return $this->ok($out);
+    }
+
+    public function admin_export_entity(WP_REST_Request $request): WP_REST_Response {
+        $entity = sanitize_key((string) $request->get_param('entity'));
+        $rows = [];
+        if ($entity === 'customers') {
+            $rows = $this->admin_list_customers()->get_data()['data'] ?? [];
+        } elseif ($entity === 'orders' && function_exists('wc_get_orders')) {
+            foreach (wc_get_orders(['limit' => 250]) as $o) {
+                $rows[] = [
+                    'id'           => $o->get_id(),
+                    'order_number' => $o->get_order_number(),
+                    'status'       => $o->get_status(),
+                    'grand_total'  => (float) $o->get_total(),
+                    'email'        => $o->get_billing_email(),
+                    'created_at'   => $o->get_date_created()?->date('c'),
+                ];
+            }
+        } elseif ($entity === 'products' && function_exists('wc_get_products')) {
+            foreach (wc_get_products(['limit' => 250]) as $p) {
+                $rows[] = [
+                    'id'             => $p->get_id(),
+                    'name'           => $p->get_name(),
+                    'sku'            => $p->get_sku(),
+                    'price'          => (float) $p->get_price(),
+                    'stock_quantity' => (int) ($p->get_stock_quantity() ?? 0),
+                ];
+            }
+        }
+        return $this->ok(['entity' => $entity, 'count' => count($rows), 'rows' => $rows]);
     }
 
     public function admin_list_media(): WP_REST_Response {
@@ -670,10 +1030,12 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
             }
         } else {
             $checked = wp_check_filetype_and_ext($file['tmp_name'], $file['name']);
+            $allowed_exts = ['jpg', 'jpeg', 'png', 'webp', 'avif', 'svg', 'mp4', 'webm', 'mov'];
+            $ext = strtolower((string) ($checked['ext'] ?: pathinfo((string) $file['name'], PATHINFO_EXTENSION)));
             $check = ['mime' => $checked['type'] ?: $file['type']];
-            if ((int) $file['size'] > 5 * 1024 * 1024 || empty($checked['ext'])) {
+            if ((int) $file['size'] > 25 * 1024 * 1024 || !in_array($ext, $allowed_exts, true)) {
                 @unlink($file['tmp_name']);
-                return $this->fail('invalid_upload', 'Unsupported file format or size exceeds 5 MB.', 422);
+                return $this->fail('invalid_upload', 'Unsupported file format or size exceeds 25 MB.', 422);
             }
         }
 
@@ -711,12 +1073,25 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
         if (!$asset) {
             return $this->fail('not_found', 'Media asset not found.', 404);
         }
+        $like = '%' . $wpdb->esc_like($asset['url']) . '%';
         $in_sections = (int) $wpdb->get_var($wpdb->prepare(
             "SELECT COUNT(*) FROM {$wpdb->prefix}ayuntra_homepage_sections WHERE deleted_at IS NULL AND content_json LIKE %s",
-            '%' . $wpdb->esc_like($asset['url']) . '%'
+            $like
         ));
-        if ($in_sections > 0) {
-            return $this->fail('dependency_conflict', 'Media asset is currently referenced by a homepage section.', 409);
+        $in_cms = (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM {$wpdb->prefix}ayuntra_cms_items WHERE deleted_at IS NULL AND media_url LIKE %s",
+            $like
+        ));
+        $in_products = (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE meta_key = '_ayuntra_image_urls' AND meta_value LIKE %s",
+            $like
+        ));
+        $in_cats = (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM {$wpdb->termmeta} WHERE meta_key = '_ayuntra_cat_image_url' AND meta_value LIKE %s",
+            $like
+        ));
+        if ($in_sections > 0 || $in_cms > 0 || $in_products > 0 || $in_cats > 0) {
+            return $this->fail('dependency_conflict', 'Media asset is currently referenced by active storefront content.', 409);
         }
         if ($asset['wp_attachment_id']) {
             wp_delete_attachment((int) $asset['wp_attachment_id'], true);
@@ -808,6 +1183,13 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
             'id'           => $user->ID,
             'name'         => $user->display_name,
             'email'        => $user->user_email,
+            'phone'        => (string) get_user_meta($user->ID, 'billing_phone', true),
+            'address'      => [
+                'address_1' => (string) get_user_meta($user->ID, 'billing_address_1', true),
+                'city'      => (string) get_user_meta($user->ID, 'billing_city', true),
+                'state'     => (string) get_user_meta($user->ID, 'billing_state', true),
+                'postcode'  => (string) get_user_meta($user->ID, 'billing_postcode', true),
+            ],
             'role'         => Ayuntra_Roles::get_primary_role_slug($user),
             'capabilities' => Ayuntra_Roles::get_user_ayuntra_caps($user->ID),
         ];

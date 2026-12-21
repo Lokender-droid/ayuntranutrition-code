@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { CheckCircle2, FileCheck2, Heart, Minus, Plus, ShieldCheck, ShoppingBag, Star, Truck } from 'lucide-react';
+import { Link, useParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { BellRing, CheckCircle2, FileCheck2, Heart, Minus, Plus, ShieldCheck, ShoppingBag, Star, Truck } from 'lucide-react';
 import { apiRequest, formatINR } from '../lib/api';
 import { DynamicIcon } from '../lib/icons';
 import { useCart } from '../context/CartContext';
@@ -12,7 +12,7 @@ import { Breadcrumbs } from '../components/ui/Breadcrumbs';
 import { SeoHead } from '../components/ui/SeoHead';
 import { OptimizedImage } from '../components/ui/OptimizedImage';
 import { ProductCard } from '../components/ui/ProductCard';
-import type { Product } from '../types/commerce';
+import type { Product, ProductReview } from '../types/commerce';
 
 export const ProductDetailPage: React.FC = () => {
   const { slug } = useParams();
@@ -20,11 +20,16 @@ export const ProductDetailPage: React.FC = () => {
   const { user } = useAuth();
   const { wishlistIds, toggle } = useWishlist();
   const { pushToast } = useToast();
+  const qc = useQueryClient();
 
   const [selectedVariantId, setSelectedVariantId] = useState<number | null>(null);
   const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>([]);
   const [activeImg, setActiveImg] = useState(0);
   const [qty, setQty] = useState(1);
+  const [notifyEmail, setNotifyEmail] = useState('');
+  const [notifyBusy, setNotifyBusy] = useState(false);
+  const [reviewForm, setReviewForm] = useState({ rating: 5, title: '', comment: '' });
+  const [reviewBusy, setReviewBusy] = useState(false);
 
   const { data: product, isLoading } = useQuery({
     queryKey: ['product', slug],
@@ -33,7 +38,8 @@ export const ProductDetailPage: React.FC = () => {
 
   useEffect(() => {
     if (product?.variants?.length) {
-      setSelectedVariantId(product.variants[0].id);
+      const firstInStock = product.variants.find((v) => v.in_stock && v.stock_qty > 0);
+      setSelectedVariantId((firstInStock || product.variants[0]).id);
     } else {
       setSelectedVariantId(null);
     }
@@ -41,6 +47,12 @@ export const ProductDetailPage: React.FC = () => {
     setActiveImg(0);
     setQty(1);
   }, [product]);
+
+  useEffect(() => {
+    if (user?.email && !notifyEmail) {
+      setNotifyEmail(user.email);
+    }
+  }, [user, notifyEmail]);
 
   if (isLoading) {
     return (
@@ -63,6 +75,10 @@ export const ProductDetailPage: React.FC = () => {
   }
 
   const activeVariant = product.variants?.find((v) => v.id === selectedVariantId) || null;
+  const activeStockQty = activeVariant ? activeVariant.stock_qty : product.stock_quantity;
+  const isAvailable = activeVariant
+    ? activeVariant.in_stock && activeVariant.stock_qty > 0
+    : product.in_stock && product.stock_quantity > 0;
   const activeAddons = (product.addons || []).filter((a) => a.is_active !== false);
   const addonsUnitExtra = activeAddons
     .filter((a) => selectedAddonIds.includes(String(a.id)))
@@ -70,6 +86,41 @@ export const ProductDetailPage: React.FC = () => {
   const activePrice = (activeVariant ? activeVariant.price : product.price) + addonsUnitExtra;
   const activeRegular = (activeVariant ? activeVariant.regular_price : product.regular_price) + addonsUnitExtra;
   const isWishlisted = wishlistIds.includes(product.id);
+  const reviews: ProductReview[] = product.reviews || [];
+
+  const handleNotifyStock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setNotifyBusy(true);
+    try {
+      await apiRequest(`/products/${product.id}/notify-stock`, {
+        method: 'POST',
+        body: JSON.stringify({ email: notifyEmail, variant_id: activeVariant?.id }),
+      });
+      pushToast('We will email you as soon as this batch is restocked.');
+    } catch (err: unknown) {
+      pushToast(err instanceof Error ? err.message : 'Subscription failed', 'error');
+    } finally {
+      setNotifyBusy(false);
+    }
+  };
+
+  const handleReviewSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setReviewBusy(true);
+    try {
+      await apiRequest(`/products/${product.slug}/reviews`, {
+        method: 'POST',
+        body: JSON.stringify(reviewForm),
+      });
+      setReviewForm({ rating: 5, title: '', comment: '' });
+      await qc.invalidateQueries({ queryKey: ['product', slug] });
+      pushToast('Thank you! Your review has been published.');
+    } catch (err: unknown) {
+      pushToast(err instanceof Error ? err.message : 'Could not publish review', 'error');
+    } finally {
+      setReviewBusy(false);
+    }
+  };
 
   const toggleAddon = (id: string) => {
     setSelectedAddonIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -179,21 +230,29 @@ export const ProductDetailPage: React.FC = () => {
             <div className="space-y-2 pt-1">
               <div className="text-xs font-bold uppercase tracking-wider text-[#111D18]">Select Pack Size</div>
               <div className="flex flex-wrap gap-2.5">
-                {product.variants.map((v) => (
-                  <button
-                    key={v.id}
-                    type="button"
-                    onClick={() => setSelectedVariantId(v.id)}
-                    className={`min-h-[44px] rounded-xl border px-4 py-2 text-left text-xs sm:text-sm font-semibold cursor-pointer transition-all ${
-                      selectedVariantId === v.id
-                        ? 'border-[#0F241D] bg-[#0F241D] text-white'
-                        : 'border-[#D4CBB8] bg-white text-[#111D18] hover:border-[#0F241D]'
-                    }`}
-                  >
-                    <div>{v.label}</div>
-                    <div className="text-[11px] opacity-80">{formatINR(v.price)}</div>
-                  </button>
-                ))}
+                {product.variants.map((v) => {
+                  const variantOos = !v.in_stock || v.stock_qty <= 0;
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      disabled={variantOos}
+                      onClick={() => setSelectedVariantId(v.id)}
+                      className={`min-h-[44px] rounded-xl border px-4 py-2 text-left text-xs sm:text-sm font-semibold transition-all ${
+                        variantOos
+                          ? 'border-[#E2D8C4] bg-[#F4EFE6] text-[#4D5E57]/60 opacity-60 cursor-not-allowed line-through'
+                          : selectedVariantId === v.id
+                            ? 'border-[#0F241D] bg-[#0F241D] text-white cursor-pointer'
+                            : 'border-[#D4CBB8] bg-white text-[#111D18] hover:border-[#0F241D] cursor-pointer'
+                      }`}
+                    >
+                      <div>{v.label}</div>
+                      <div className="text-[11px] opacity-80">
+                        {variantOos ? 'Out of Stock' : formatINR(v.price)}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -265,12 +324,12 @@ export const ProductDetailPage: React.FC = () => {
 
             <button
               type="button"
-              disabled={!product.in_stock}
+              disabled={!isAvailable}
               onClick={() => addItem(product.id, selectedVariantId, qty, selectedAddonIds)}
-              className="min-h-[48px] flex-1 inline-flex items-center justify-center gap-2 rounded-full bg-[#0F241D] px-6 text-sm font-bold text-[#FBF9F5] hover:bg-[#18352B] disabled:opacity-40 cursor-pointer"
+              className="min-h-[48px] flex-1 inline-flex items-center justify-center gap-2 rounded-full bg-[#0F241D] px-6 text-sm font-bold text-[#FBF9F5] hover:bg-[#18352B] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
             >
               <ShoppingBag className="h-4 w-4 text-[#E5BA68]" />
-              <span>{product.in_stock ? `Add to Bag — ${formatINR(activePrice * qty)}` : 'Out of Stock'}</span>
+              <span>{isAvailable ? `Add to Bag — ${formatINR(activePrice * qty)}` : 'Out of Stock'}</span>
             </button>
 
             <button
@@ -282,6 +341,37 @@ export const ProductDetailPage: React.FC = () => {
               <Heart className={`h-5 w-5 ${isWishlisted ? 'fill-[#9F5B2A] text-[#9F5B2A]' : 'text-[#0F241D]'}`} />
             </button>
           </div>
+
+          {!isAvailable ? (
+            <form onSubmit={handleNotifyStock} className="rounded-2xl border border-amber-300 bg-amber-50/80 p-4 space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-900">
+                <BellRing className="h-4 w-4" /> Notify Me When Restocked
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="email"
+                  required
+                  value={notifyEmail}
+                  onChange={(e) => setNotifyEmail(e.target.value)}
+                  placeholder="Enter your email address"
+                  className="flex-1 min-h-[42px] rounded-full border border-amber-300 bg-white px-4 text-sm"
+                />
+                <button
+                  type="submit"
+                  disabled={notifyBusy}
+                  className="min-h-[42px] rounded-full bg-[#0F241D] px-5 text-xs font-bold text-white cursor-pointer"
+                >
+                  {notifyBusy ? 'Saving...' : 'Notify Me'}
+                </button>
+              </div>
+            </form>
+          ) : (
+            activeStockQty > 0 && activeStockQty <= 8 && (
+              <p className="text-xs font-semibold text-[#9F5B2A]">
+                Low batch stock: only {activeStockQty} units left in this batch.
+              </p>
+            )
+          )}
 
           {/* Trust Highlights */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
@@ -349,6 +439,107 @@ export const ProductDetailPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Verified Customer Reviews (EC-03) */}
+      <section className="mt-14 pt-10 border-t border-[#E2D8C4] grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <div className="lg:col-span-7 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-2xl font-bold text-[#0F241D]">
+              Customer Reviews ({reviews.length})
+            </h2>
+            <span className="inline-flex items-center gap-1 text-sm font-bold text-[#0F241D]">
+              <Star className="h-4 w-4 fill-[#C9933B] text-[#C9933B]" />
+              {product.rating.toFixed(1)} / 5.0
+            </span>
+          </div>
+
+          {reviews.length === 0 ? (
+            <div className="rounded-2xl border border-[#E2D8C4] bg-white p-6 text-sm text-[#4D5E57]">
+              No reviews yet. Be the first customer to review {product.name}.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {reviews.map((rev) => (
+                <article key={rev.id} className="rounded-2xl border border-[#E2D8C4] bg-white p-4 sm:p-5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-sm text-[#0F241D]">{rev.author_name}</span>
+                      {Boolean(rev.verified_purchase) && (
+                        <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                          Verified Buyer
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-0.5 text-[#C9933B]">
+                      {Array.from({ length: rev.rating }).map((_, idx) => (
+                        <Star key={idx} className="h-3.5 w-3.5 fill-current" />
+                      ))}
+                    </div>
+                  </div>
+                  {rev.title && <h3 className="text-sm font-bold text-[#111D18]">{rev.title}</h3>}
+                  <p className="text-xs sm:text-sm text-[#4D5E57] leading-relaxed">{rev.comment}</p>
+                </article>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="lg:col-span-5">
+          <div className="rounded-2xl border border-[#E2D8C4] bg-white p-5 sm:p-6 space-y-4">
+            <h3 className="font-display text-xl font-bold text-[#0F241D]">Write a Review</h3>
+            {!user ? (
+              <div className="space-y-3 text-sm text-[#4D5E57]">
+                <p>Sign in with your customer account to share your experience with this batch.</p>
+                <Link
+                  to="/login"
+                  className="inline-flex min-h-[42px] items-center justify-center rounded-full bg-[#0F241D] px-5 text-xs font-bold text-white"
+                >
+                  Sign In to Review
+                </Link>
+              </div>
+            ) : (
+              <form onSubmit={handleReviewSubmit} className="space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[#111D18] mb-1">Rating</label>
+                  <select
+                    value={reviewForm.rating}
+                    onChange={(e) => setReviewForm((f) => ({ ...f, rating: Number(e.target.value) }))}
+                    className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm bg-white"
+                  >
+                    {[5, 4, 3, 2, 1].map((r) => (
+                      <option key={r} value={r}>
+                        {r} Stars
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <input
+                  value={reviewForm.title}
+                  onChange={(e) => setReviewForm((f) => ({ ...f, title: e.target.value }))}
+                  placeholder="Headline (e.g. Clean sleep recovery)"
+                  className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+                />
+                <textarea
+                  required
+                  minLength={5}
+                  rows={3}
+                  value={reviewForm.comment}
+                  onChange={(e) => setReviewForm((f) => ({ ...f, comment: e.target.value }))}
+                  placeholder="Share dosage timing, mixability, or results..."
+                  className="w-full rounded-xl border border-[#D4CBB8] p-3 text-sm"
+                />
+                <button
+                  type="submit"
+                  disabled={reviewBusy}
+                  className="min-h-[44px] w-full rounded-full bg-[#0F241D] text-xs font-bold text-white cursor-pointer"
+                >
+                  {reviewBusy ? 'Submitting...' : 'Submit Review'}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      </section>
+
       {/* Related Products */}
       {product.related && product.related.length > 0 && (
         <section className="mt-16 pt-10 border-t border-[#E2D8C4]">
@@ -370,6 +561,23 @@ export const ProductDetailPage: React.FC = () => {
           </div>
         </section>
       )}
+
+      {/* Sticky Mobile Add-to-Bag Bar (EC-04) */}
+      <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[#E2D8C4] bg-white/95 backdrop-blur-md px-4 py-3 shadow-lg flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-[11px] font-semibold text-[#4D5E57] truncate">{activeVariant?.label || product.name}</div>
+          <div className="font-display text-lg font-bold text-[#0F241D]">{formatINR(activePrice * qty)}</div>
+        </div>
+        <button
+          type="button"
+          disabled={!isAvailable}
+          onClick={() => addItem(product.id, selectedVariantId, qty, selectedAddonIds)}
+          className="min-h-[44px] shrink-0 inline-flex items-center justify-center gap-2 rounded-full bg-[#0F241D] px-5 text-xs font-bold text-white disabled:opacity-40 cursor-pointer"
+        >
+          <ShoppingBag className="h-4 w-4 text-[#E5BA68]" />
+          <span>{isAvailable ? 'Add to Bag' : 'Out of Stock'}</span>
+        </button>
+      </div>
     </div>
   );
 };

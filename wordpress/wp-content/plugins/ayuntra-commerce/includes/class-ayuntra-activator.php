@@ -113,6 +113,7 @@ final class Ayuntra_Activator {
             from_status VARCHAR(64) NULL,
             to_status VARCHAR(64) NOT NULL,
             note TEXT NULL,
+            is_public TINYINT(1) NOT NULL DEFAULT 1,
             actor_id BIGINT UNSIGNED NULL,
             actor_name VARCHAR(191) NULL,
             created_at DATETIME NOT NULL,
@@ -150,6 +151,16 @@ final class Ayuntra_Activator {
             uploaded_by BIGINT UNSIGNED NOT NULL,
             created_at DATETIME NOT NULL,
             PRIMARY KEY (id)
+        ) {$charset};
+
+        CREATE TABLE {$p}stock_alerts (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            product_id BIGINT UNSIGNED NOT NULL,
+            variant_id VARCHAR(120) NULL,
+            email VARCHAR(191) NOT NULL,
+            created_at DATETIME NOT NULL,
+            PRIMARY KEY (id),
+            UNIQUE KEY uniq_alert (product_id, variant_id, email)
         ) {$charset};
         ";
 

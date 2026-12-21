@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { CheckCircle2, Package, ArrowRight } from 'lucide-react';
+import { CheckCircle2, Package, ArrowRight, Printer } from 'lucide-react';
 import { SeoHead } from '../components/ui/SeoHead';
 
 export const OrderConfirmationPage: React.FC = () => {
@@ -52,6 +52,13 @@ export const OrderConfirmationPage: React.FC = () => {
         >
           Continue Shopping
         </Link>
+        <button
+          type="button"
+          onClick={() => window.print()}
+          className="min-h-[46px] w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-full border border-[#D4CBB8] bg-white px-5 text-sm font-semibold text-[#0F241D] cursor-pointer"
+        >
+          <Printer className="h-4 w-4" /> Print Receipt
+        </button>
       </div>
     </div>
   );

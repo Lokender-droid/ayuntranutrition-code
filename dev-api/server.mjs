@@ -192,9 +192,7 @@ function computeCartTotals(cart, state = '', paymentMethod = 'razorpay') {
     const qty = Number(entry.quantity);
     const lineSub = Math.round(unitPrice * qty * 100) / 100;
     const taxRate = Number(prod.tax_rate_percent || 18);
-    const lineTax = Math.round(lineSub * (taxRate / 100) * 100) / 100;
     subtotal += lineSub;
-    taxTotal += lineTax;
 
     const imgs = JSON.parse(prod.images_json || '[]');
     lineItems.push({
@@ -209,6 +207,7 @@ function computeCartTotals(cart, state = '', paymentMethod = 'razorpay') {
       price: unitPrice,
       quantity: qty,
       line_total: lineSub,
+      tax_rate_percent: taxRate,
       image_url: imgs[0] || '',
     });
   }
@@ -218,7 +217,11 @@ function computeCartTotals(cart, state = '', paymentMethod = 'razorpay') {
   if (cart.coupon_code) {
     const coupon = db.prepare('SELECT * FROM coupons WHERE code = ? AND is_active = 1 AND deleted_at IS NULL').get(cart.coupon_code.toUpperCase());
     if (!coupon) {
-      couponError = 'Coupon code is invalid or expired.';
+      couponError = 'Coupon code is invalid or inactive.';
+    } else if (coupon.expires_at && new Date(coupon.expires_at).getTime() < Date.now()) {
+      couponError = `Coupon ${coupon.code} has expired.`;
+    } else if (coupon.max_uses !== null && Number(coupon.used_count) >= Number(coupon.max_uses)) {
+      couponError = `Coupon ${coupon.code} has reached its usage limit.`;
     } else if (subtotal < Number(coupon.minimum_amount)) {
       couponError = `Minimum subtotal of ₹${coupon.minimum_amount} required for ${coupon.code}.`;
     } else if (coupon.discount_type === 'percent') {
@@ -228,12 +231,36 @@ function computeCartTotals(cart, state = '', paymentMethod = 'razorpay') {
     }
   }
 
-  const rule = db.prepare('SELECT * FROM shipping_rules WHERE is_active = 1 AND deleted_at IS NULL ORDER BY id ASC LIMIT 1').get();
+  // EC-07: Compute GST proportionally on discounted taxable value
+  const discountRatio = subtotal > 0 ? Math.max(0, (subtotal - discountTotal) / subtotal) : 1;
+  for (const li of lineItems) {
+    const taxableLine = li.line_total * discountRatio;
+    taxTotal += Math.round(taxableLine * (li.tax_rate_percent / 100) * 100) / 100;
+  }
+
+  // EC-08: Match active shipping rule by state_codes and subtotal range (prioritizing state-specific over '*')
+  const allRules = db.prepare('SELECT * FROM shipping_rules WHERE is_active = 1 AND deleted_at IS NULL ORDER BY id ASC').all();
+  const stateLower = String(state || '').trim().toLowerCase();
+  const matchingRules = allRules.filter((r) => {
+    const minOk = subtotal >= Number(r.min_order_amount || 0);
+    const maxOk = r.max_order_amount === null || r.max_order_amount === undefined || subtotal <= Number(r.max_order_amount);
+    if (!minOk || !maxOk) return false;
+    const sc = String(r.state_codes || '*').trim();
+    if (sc === '*') return true;
+    if (!stateLower) return false;
+    const list = sc.split(',').map((s) => s.trim().toLowerCase());
+    return list.includes(stateLower);
+  });
+  matchingRules.sort((a, b) => (a.state_codes === '*' ? 1 : 0) - (b.state_codes === '*' ? 1 : 0));
+  const rule = matchingRules[0] || allRules[0];
+
   let shippingTotal = 0;
   let codFee = 0;
+  let codAvailable = true;
   if (rule && subtotal > 0) {
     shippingTotal = rule.free_shipping_threshold !== null && subtotal >= Number(rule.free_shipping_threshold) ? 0 : Number(rule.flat_rate);
-    if (paymentMethod === 'cod' && rule.cod_available) {
+    codAvailable = Boolean(rule.cod_available);
+    if (paymentMethod === 'cod' && codAvailable) {
       codFee = Number(rule.cod_fee);
     }
   }
@@ -249,14 +276,56 @@ function computeCartTotals(cart, state = '', paymentMethod = 'razorpay') {
     tax_total: Math.round(taxTotal * 100) / 100,
     shipping_total: Math.round(shippingTotal * 100) / 100,
     cod_fee: Math.round(codFee * 100) / 100,
+    cod_available: codAvailable,
     grand_total: grandTotal,
     free_shipping_threshold: rule ? Number(rule.free_shipping_threshold || 999) : 999,
     estimated_days: rule?.estimated_days || '2-4 business days',
   };
 }
 
-function serializeOrder(row) {
-  const history = db.prepare('SELECT * FROM order_status_history WHERE order_id = ? ORDER BY id ASC').all(row.id);
+function decrementProductAndVariantStock(productId, variantId, qty) {
+  const upd = db
+    .prepare('UPDATE products SET stock_quantity = stock_quantity - ? WHERE id = ? AND stock_quantity >= ? AND deleted_at IS NULL')
+    .run(qty, productId, qty);
+  if (upd.changes === 0) return false;
+
+  if (variantId) {
+    const prod = db.prepare('SELECT variants_json FROM products WHERE id = ?').get(productId);
+    const variants = JSON.parse(prod?.variants_json || '[]');
+    const idx = variants.findIndex((v) => Number(v.id) === Number(variantId));
+    if (idx !== -1) {
+      const curr = Number(variants[idx].stock_qty ?? 0);
+      if (curr < qty) {
+        // Rollback product stock
+        db.prepare('UPDATE products SET stock_quantity = stock_quantity + ? WHERE id = ?').run(qty, productId);
+        return false;
+      }
+      variants[idx].stock_qty = curr - qty;
+      variants[idx].in_stock = variants[idx].stock_qty > 0;
+      db.prepare('UPDATE products SET variants_json = ? WHERE id = ?').run(JSON.stringify(variants), productId);
+    }
+  }
+  return true;
+}
+
+function restoreProductAndVariantStock(productId, variantId, qty) {
+  db.prepare('UPDATE products SET stock_quantity = stock_quantity + ? WHERE id = ?').run(qty, productId);
+  if (variantId) {
+    const prod = db.prepare('SELECT variants_json FROM products WHERE id = ?').get(productId);
+    const variants = JSON.parse(prod?.variants_json || '[]');
+    const idx = variants.findIndex((v) => Number(v.id) === Number(variantId));
+    if (idx !== -1) {
+      variants[idx].stock_qty = Number(variants[idx].stock_qty ?? 0) + qty;
+      variants[idx].in_stock = variants[idx].stock_qty > 0;
+      db.prepare('UPDATE products SET variants_json = ? WHERE id = ?').run(JSON.stringify(variants), productId);
+    }
+  }
+}
+
+function serializeOrder(row, publicOnly = false) {
+  const history = db
+    .prepare(`SELECT * FROM order_status_history WHERE order_id = ? ${publicOnly ? 'AND is_public = 1' : ''} ORDER BY id ASC`)
+    .all(row.id);
   return {
     id: row.id,
     order_number: row.order_number,
@@ -400,7 +469,60 @@ const server = http.createServer(async (req, res) => {
         .prepare("SELECT * FROM products WHERE id != ? AND status = 'publish' AND deleted_at IS NULL LIMIT 4")
         .all(row.id)
         .map((r) => serializeProduct(r, false));
-      return ok(res, { ...product, related });
+      const reviews = db
+        .prepare('SELECT id, author_name, rating, title, comment, verified_purchase, created_at FROM product_reviews WHERE product_id = ? ORDER BY id DESC')
+        .all(row.id);
+      return ok(res, { ...product, related, reviews });
+    }
+
+    // EC-03: Product Reviews (GET & POST)
+    const revMatch = route.match(/^\/products\/([a-zA-Z0-9\-_]+)\/reviews$/);
+    if (revMatch && req.method === 'GET') {
+      const prod = db.prepare("SELECT id FROM products WHERE slug = ? AND deleted_at IS NULL").get(revMatch[1]);
+      if (!prod) return fail(res, 'product_not_found', 'Product not found.', 404);
+      return ok(res, db.prepare('SELECT id, author_name, rating, title, comment, verified_purchase, created_at FROM product_reviews WHERE product_id = ? ORDER BY id DESC').all(prod.id));
+    }
+    if (revMatch && req.method === 'POST') {
+      const user = requireAuth(req, res);
+      if (!user) return;
+      const prod = db.prepare("SELECT id FROM products WHERE slug = ? AND deleted_at IS NULL").get(revMatch[1]);
+      if (!prod) return fail(res, 'product_not_found', 'Product not found.', 404);
+      const body = await readJson(req);
+      const rating = Math.min(5, Math.max(1, Math.round(Number(body.rating || 5))));
+      const title = sanitizeText(body.title || '');
+      const comment = sanitizeText(body.comment || '');
+      if (comment.length < 5) return fail(res, 'validation_error', 'Review comment must be at least 5 characters.', 422);
+      const orders = db.prepare("SELECT items_json FROM orders WHERE user_id = ? AND status != 'cancelled'").all(user.id);
+      const verified = orders.some((o) => JSON.parse(o.items_json || '[]').some((i) => Number(i.product_id) === prod.id)) ? 1 : 0;
+      db.prepare('INSERT INTO product_reviews (product_id, user_id, author_name, rating, title, comment, verified_purchase, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
+        prod.id,
+        user.id,
+        user.name,
+        rating,
+        title,
+        comment,
+        verified,
+        new Date().toISOString(),
+      );
+      const stats = db.prepare('SELECT AVG(rating) AS avg_r, COUNT(*) AS cnt FROM product_reviews WHERE product_id = ?').get(prod.id);
+      db.prepare('UPDATE products SET rating = ?, review_count = ? WHERE id = ?').run(Math.round(Number(stats.avg_r) * 10) / 10, stats.cnt, prod.id);
+      return ok(res, db.prepare('SELECT id, author_name, rating, title, comment, verified_purchase, created_at FROM product_reviews WHERE product_id = ? ORDER BY id DESC').all(prod.id), undefined, 201);
+    }
+
+    // EC-05: Out-of-stock notify me
+    const notifyStockMatch = route.match(/^\/products\/(\d+)\/notify-stock$/);
+    if (notifyStockMatch && req.method === 'POST') {
+      const pid = Number(notifyStockMatch[1]);
+      const body = await readJson(req);
+      const email = sanitizeText(body.email).toLowerCase();
+      if (!email.includes('@')) return fail(res, 'invalid_email', 'Valid email address required.', 422);
+      db.prepare('INSERT OR IGNORE INTO stock_alerts (product_id, variant_id, email, created_at) VALUES (?, ?, ?, ?)').run(
+        pid,
+        body.variant_id ? Number(body.variant_id) : null,
+        email,
+        new Date().toISOString(),
+      );
+      return ok(res, { subscribed: true, email }, undefined, 201);
     }
 
     if (req.method === 'GET' && route === '/categories') {
@@ -510,6 +632,61 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && route === '/auth/logout') return ok(res, { logged_out: true });
+
+    // EC-13: Forgot & Reset Password + Account Password Change
+    if (req.method === 'POST' && route === '/auth/forgot-password') {
+      if (!checkRateLimit(ip, 'forgot_pw', 10, 60_000)) return fail(res, 'rate_limited', 'Too many requests.', 429);
+      const body = await readJson(req);
+      const email = sanitizeText(body.email).toLowerCase();
+      const user = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+      let resetToken = null;
+      if (user) {
+        resetToken = crypto.randomBytes(16).toString('hex');
+        db.prepare('INSERT OR REPLACE INTO password_resets (token, user_id, expires_at) VALUES (?, ?, ?)').run(
+          resetToken,
+          user.id,
+          new Date(Date.now() + 30 * 60_000).toISOString(),
+        );
+      }
+      return ok(res, {
+        sent: true,
+        message: 'If an account matches this email, password reset instructions have been generated.',
+        dev_reset_token: process.env.NODE_ENV === 'production' ? undefined : resetToken,
+      });
+    }
+
+    if (req.method === 'POST' && route === '/auth/reset-password') {
+      const body = await readJson(req);
+      const token = sanitizeText(body.token);
+      const newPassword = String(body.new_password || '');
+      if (!token || newPassword.length < 8) {
+        return fail(res, 'validation_error', 'Reset token and password (8+ chars) required.', 422);
+      }
+      const row = db.prepare('SELECT * FROM password_resets WHERE token = ?').get(token);
+      if (!row || new Date(row.expires_at).getTime() < Date.now()) {
+        return fail(res, 'invalid_token', 'Reset token is invalid or expired.', 400);
+      }
+      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(newPassword), row.user_id);
+      db.prepare('DELETE FROM password_resets WHERE token = ?').run(token);
+      return ok(res, { reset: true });
+    }
+
+    if (req.method === 'POST' && route === '/account/change-password') {
+      const user = requireAuth(req, res);
+      if (!user) return;
+      const body = await readJson(req);
+      const currentPw = String(body.current_password || '');
+      const newPw = String(body.new_password || '');
+      const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(user.id);
+      if (!row || !verifyPassword(currentPw, row.password_hash)) {
+        return fail(res, 'invalid_credentials', 'Current password is incorrect.', 401);
+      }
+      if (newPw.length < 8) {
+        return fail(res, 'validation_error', 'New password must be at least 8 characters.', 422);
+      }
+      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(newPw), user.id);
+      return ok(res, { updated: true });
+    }
     if (req.method === 'GET' && route === '/auth/me') {
       const user = requireAuth(req, res);
       if (!user) return;
@@ -566,11 +743,18 @@ const server = http.createServer(async (req, res) => {
       const prod = db.prepare('SELECT * FROM products WHERE id = ? AND deleted_at IS NULL').get(pid);
       if (!prod || prod.stock_quantity <= 0) return fail(res, 'out_of_stock', 'Product is currently out of stock.', 409);
 
+      const variants = JSON.parse(prod.variants_json || '[]');
+      const variant = vid ? variants.find((v) => Number(v.id) === vid) : null;
+      if (vid && (!variant || !variant.in_stock || Number(variant.stock_qty ?? 0) <= 0)) {
+        return fail(res, 'out_of_stock', 'Selected pack size is currently out of stock.', 409);
+      }
+
       const cart = loadCart(req, user?.id);
       const addonSuffix = addonIds.length ? `:${addonIds.join(',')}` : '';
       const key = `${pid}:${vid || 0}${addonSuffix}`;
       const newQty = (cart.items[key]?.quantity || 0) + qty;
-      if (newQty > prod.stock_quantity) return fail(res, 'insufficient_stock', `Only ${prod.stock_quantity} units available.`, 409);
+      const maxAvail = variant ? Math.min(prod.stock_quantity, Number(variant.stock_qty ?? prod.stock_quantity)) : prod.stock_quantity;
+      if (newQty > maxAvail) return fail(res, 'insufficient_stock', `Only ${maxAvail} units available.`, 409);
 
       cart.items[key] = { item_key: key, product_id: pid, variant_id: vid, addon_ids: addonIds, quantity: newQty };
       saveCart(cart);
@@ -629,6 +813,14 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       const addr = body.shipping_address || {};
       const method = body.payment_method === 'cod' ? 'cod' : 'razorpay';
+      const settings = getSettings();
+
+      if (method === 'cod' && settings.cod_enabled === false) {
+        return fail(res, 'gateway_disabled', 'Cash on Delivery is currently disabled.', 400);
+      }
+      if (method === 'razorpay' && settings.razorpay_enabled === false) {
+        return fail(res, 'gateway_disabled', 'Razorpay online payments are currently disabled.', 400);
+      }
       if (!addr.first_name || !addr.email || !addr.phone || !addr.address_1 || !addr.city || !addr.state || !addr.postcode) {
         return fail(res, 'validation_error', 'Complete shipping address is required.', 422);
       }
@@ -636,11 +828,20 @@ const server = http.createServer(async (req, res) => {
       const cart = loadCart(req, user?.id);
       const totals = computeCartTotals(cart, addr.state, method);
       if (totals.items.length === 0) return fail(res, 'empty_cart', 'Your cart is empty.', 400);
+      if (method === 'cod' && totals.cod_available === false) {
+        return fail(res, 'cod_unavailable', 'Cash on Delivery is not available for this shipping zone/order amount.', 400);
+      }
 
       for (const item of totals.items) {
-        const prod = db.prepare('SELECT stock_quantity FROM products WHERE id = ?').get(item.product_id);
+        const prod = db.prepare('SELECT stock_quantity, variants_json FROM products WHERE id = ? AND deleted_at IS NULL').get(item.product_id);
         if (!prod || prod.stock_quantity < item.quantity) {
           return fail(res, 'stock_conflict', `Insufficient stock for ${item.name}.`, 409);
+        }
+        if (item.variant_id) {
+          const variant = JSON.parse(prod.variants_json || '[]').find((v) => Number(v.id) === Number(item.variant_id));
+          if (!variant || !variant.in_stock || Number(variant.stock_qty ?? 0) < item.quantity) {
+            return fail(res, 'stock_conflict', `Insufficient stock for ${item.name} (${item.variant_label || 'selected variant'}).`, 409);
+          }
         }
       }
 
@@ -678,11 +879,18 @@ const server = http.createServer(async (req, res) => {
         );
       const orderId = Number(info.lastInsertRowid);
 
+      if (totals.coupon_code) {
+        db.prepare('UPDATE coupons SET used_count = used_count + 1 WHERE code = ?').run(totals.coupon_code);
+      }
+
       if (method === 'cod') {
         for (const item of totals.items) {
-          db.prepare('UPDATE products SET stock_quantity = MAX(0, stock_quantity - ?) WHERE id = ?').run(item.quantity, item.product_id);
+          if (!decrementProductAndVariantStock(item.product_id, item.variant_id, item.quantity)) {
+            db.prepare('DELETE FROM orders WHERE id = ?').run(orderId);
+            return fail(res, 'stock_conflict', `Insufficient stock for ${item.name} during atomic reservation.`, 409);
+          }
         }
-        db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, actor_id, actor_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+        db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, is_public, actor_id, actor_name, created_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?)').run(
           orderId,
           'new',
           'processing',
@@ -695,7 +903,7 @@ const server = http.createServer(async (req, res) => {
         return ok(res, { order_id: orderId, order_number: orderNum, payment_method: 'cod', status: 'processing', grand_total: totals.grand_total }, undefined, 201);
       }
 
-      db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, actor_id, actor_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+      db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, is_public, actor_id, actor_name, created_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?)').run(
         orderId,
         'new',
         'pending',
@@ -705,8 +913,6 @@ const server = http.createServer(async (req, res) => {
         now,
       );
 
-      // In local test mode, also return a demo test payment helper flag (never the secret!)
-      const settings = getSettings();
       return ok(
         res,
         {
@@ -744,7 +950,9 @@ const server = http.createServer(async (req, res) => {
       if (order.payment_status !== 'paid') {
         const items = JSON.parse(order.items_json || '[]');
         for (const item of items) {
-          db.prepare('UPDATE products SET stock_quantity = MAX(0, stock_quantity - ?) WHERE id = ?').run(item.quantity, item.product_id);
+          if (!decrementProductAndVariantStock(item.product_id, item.variant_id, item.quantity)) {
+            return fail(res, 'stock_conflict', `Insufficient stock for ${item.name}.`, 409);
+          }
         }
         const now = new Date().toISOString();
         db.prepare("UPDATE orders SET status = 'processing', payment_status = 'paid', razorpay_payment_id = ?, razorpay_signature = ?, updated_at = ? WHERE id = ?").run(
@@ -753,7 +961,7 @@ const server = http.createServer(async (req, res) => {
           now,
           order.id,
         );
-        db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, actor_name, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+        db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, is_public, actor_name, created_at) VALUES (?, ?, ?, ?, 1, ?, ?)').run(
           order.id,
           'pending',
           'processing',
@@ -793,14 +1001,39 @@ const server = http.createServer(async (req, res) => {
       if (!emailMatches && !phoneMatches) {
         return fail(res, 'verification_failed', 'Contact email or phone does not match this order.', 403);
       }
-      return ok(res, serializeOrder(order));
+      return ok(res, serializeOrder(order, true));
     }
 
     if (req.method === 'GET' && route === '/account/orders') {
       const user = requireAuth(req, res);
       if (!user) return;
       const rows = db.prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY id DESC').all(user.id);
-      return ok(res, rows.map(serializeOrder));
+      return ok(res, rows.map((r) => serializeOrder(r, true)));
+    }
+
+    const retryMatch = route.match(/^\/account\/orders\/(\d+)\/retry-payment$/);
+    if (req.method === 'POST' && retryMatch) {
+      const user = requireAuth(req, res);
+      if (!user) return;
+      const id = Number(retryMatch[1]);
+      const order = db.prepare('SELECT * FROM orders WHERE id = ? AND user_id = ?').get(id, user.id);
+      if (!order) return fail(res, 'order_not_found', 'Order not found.', 404);
+      if (order.payment_method !== 'razorpay' || order.status !== 'pending') {
+        return fail(res, 'cannot_retry', 'Only pending Razorpay orders can retry payment.', 409);
+      }
+      const rzpOrderId = order.razorpay_order_id || `order_rzp_${crypto.randomBytes(6).toString('hex')}`;
+      if (!order.razorpay_order_id) {
+        db.prepare('UPDATE orders SET razorpay_order_id = ? WHERE id = ?').run(rzpOrderId, order.id);
+      }
+      const settings = getSettings();
+      return ok(res, {
+        order_id: order.id,
+        order_number: order.order_number,
+        razorpay_order_id: rzpOrderId,
+        razorpay_key_id: settings.razorpay_key_id,
+        amount_paise: Math.round(Number(order.grand_total) * 100),
+        currency: 'INR',
+      });
     }
 
     const cancelMatch = route.match(/^\/account\/orders\/(\d+)\/cancel$/);
@@ -816,11 +1049,13 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       const reason = sanitizeText(body.reason || 'Customer requested cancellation');
       const now = new Date().toISOString();
-      for (const item of JSON.parse(order.items_json || '[]')) {
-        db.prepare('UPDATE products SET stock_quantity = stock_quantity + ? WHERE id = ?').run(item.quantity, item.product_id);
+      if (order.status !== 'pending') {
+        for (const item of JSON.parse(order.items_json || '[]')) {
+          restoreProductAndVariantStock(item.product_id, item.variant_id, item.quantity);
+        }
       }
       db.prepare("UPDATE orders SET status = 'cancelled', updated_at = ? WHERE id = ?").run(now, id);
-      db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, actor_id, actor_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+      db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, is_public, actor_id, actor_name, created_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?)').run(
         id,
         order.status,
         'cancelled',
@@ -829,7 +1064,7 @@ const server = http.createServer(async (req, res) => {
         user.name,
         now,
       );
-      return ok(res, serializeOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(id)));
+      return ok(res, serializeOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(id), true));
     }
 
     // ── ADMIN ENDPOINTS ──
@@ -1054,11 +1289,12 @@ const server = http.createServer(async (req, res) => {
         now,
         id,
       );
-      db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, actor_id, actor_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+      db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, is_public, actor_id, actor_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
         id,
         ord.status,
         toStatus,
         sanitizeText(body.note || `Updated to ${toStatus}`),
+        body.is_public === false ? 0 : 1,
         user.id,
         user.name,
         now,
@@ -1299,18 +1535,40 @@ const server = http.createServer(async (req, res) => {
       if (!user) return;
       const body = await readJson(req);
       const code = sanitizeText(body.code).toUpperCase();
-      const info = db.prepare('INSERT INTO coupons (code, discount_type, amount, minimum_amount, max_uses, is_active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)').run(
+      const info = db.prepare('INSERT INTO coupons (code, discount_type, amount, minimum_amount, max_uses, expires_at, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
         code,
         body.discount_type === 'fixed' ? 'fixed' : 'percent',
         Number(body.amount || 10),
         Number(body.minimum_amount || 0),
         body.max_uses ? Number(body.max_uses) : 500,
+        body.expires_at ? sanitizeText(body.expires_at) : null,
+        body.is_active !== false ? 1 : 0,
         new Date().toISOString(),
       );
       logActivity(user, 'create', 'coupon', info.lastInsertRowid, `Created coupon ${code}`, ip);
       return ok(res, db.prepare('SELECT * FROM coupons WHERE id = ?').get(info.lastInsertRowid), undefined, 201);
     }
     const coupIdMatch = route.match(/^\/admin\/coupons\/(\d+)$/);
+    if (coupIdMatch && (req.method === 'PATCH' || req.method === 'PUT')) {
+      const user = requireCap(req, res, 'ayuntra_manage_marketing');
+      if (!user) return;
+      const id = Number(coupIdMatch[1]);
+      const existing = db.prepare('SELECT * FROM coupons WHERE id = ?').get(id);
+      if (!existing) return fail(res, 'not_found', 'Coupon not found.', 404);
+      const body = await readJson(req);
+      db.prepare('UPDATE coupons SET code = ?, discount_type = ?, amount = ?, minimum_amount = ?, max_uses = ?, expires_at = ?, is_active = ? WHERE id = ?').run(
+        body.code !== undefined ? sanitizeText(body.code).toUpperCase() : existing.code,
+        body.discount_type !== undefined ? (body.discount_type === 'fixed' ? 'fixed' : 'percent') : existing.discount_type,
+        body.amount !== undefined ? Number(body.amount) : existing.amount,
+        body.minimum_amount !== undefined ? Number(body.minimum_amount) : existing.minimum_amount,
+        body.max_uses !== undefined ? (body.max_uses ? Number(body.max_uses) : null) : existing.max_uses,
+        body.expires_at !== undefined ? (body.expires_at ? sanitizeText(body.expires_at) : null) : existing.expires_at,
+        body.is_active !== undefined ? (body.is_active ? 1 : 0) : existing.is_active,
+        id,
+      );
+      logActivity(user, 'update', 'coupon', id, `Updated coupon #${id}`, ip);
+      return ok(res, db.prepare('SELECT * FROM coupons WHERE id = ?').get(id));
+    }
     if (coupIdMatch && req.method === 'DELETE') {
       const user = requireCap(req, res, 'ayuntra_manage_marketing');
       if (!user) return;
@@ -1330,21 +1588,57 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       const now = new Date().toISOString();
       const info = db
-        .prepare('INSERT INTO shipping_rules (name, country_code, state_codes, flat_rate, free_shipping_threshold, cod_available, cod_fee, estimated_days, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)')
+        .prepare('INSERT INTO shipping_rules (name, country_code, state_codes, min_order_amount, max_order_amount, flat_rate, free_shipping_threshold, cod_available, cod_fee, estimated_days, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .run(
           sanitizeText(body.name || 'Regional Rule'),
           'IN',
           sanitizeText(body.state_codes || '*'),
+          Number(body.min_order_amount || 0),
+          body.max_order_amount ? Number(body.max_order_amount) : null,
           Number(body.flat_rate || 79),
           body.free_shipping_threshold ? Number(body.free_shipping_threshold) : null,
           body.cod_available !== false ? 1 : 0,
           Number(body.cod_fee || 49),
           sanitizeText(body.estimated_days || '2-4 business days'),
+          body.is_active !== false ? 1 : 0,
           now,
           now,
         );
       logActivity(user, 'create', 'shipping_rule', info.lastInsertRowid, `Created shipping rule ${body.name}`, ip);
       return ok(res, db.prepare('SELECT * FROM shipping_rules WHERE id = ?').get(info.lastInsertRowid), undefined, 201);
+    }
+    const shipIdMatch = route.match(/^\/admin\/shipping-rules\/(\d+)$/);
+    if (shipIdMatch && (req.method === 'PATCH' || req.method === 'PUT')) {
+      const user = requireCap(req, res, 'ayuntra_manage_shipping');
+      if (!user) return;
+      const id = Number(shipIdMatch[1]);
+      const existing = db.prepare('SELECT * FROM shipping_rules WHERE id = ?').get(id);
+      if (!existing) return fail(res, 'not_found', 'Shipping rule not found.', 404);
+      const body = await readJson(req);
+      db.prepare('UPDATE shipping_rules SET name = ?, state_codes = ?, min_order_amount = ?, max_order_amount = ?, flat_rate = ?, free_shipping_threshold = ?, cod_available = ?, cod_fee = ?, estimated_days = ?, is_active = ?, updated_at = ? WHERE id = ?').run(
+        body.name !== undefined ? sanitizeText(body.name) : existing.name,
+        body.state_codes !== undefined ? sanitizeText(body.state_codes) : existing.state_codes,
+        body.min_order_amount !== undefined ? Number(body.min_order_amount) : existing.min_order_amount,
+        body.max_order_amount !== undefined ? (body.max_order_amount ? Number(body.max_order_amount) : null) : existing.max_order_amount,
+        body.flat_rate !== undefined ? Number(body.flat_rate) : existing.flat_rate,
+        body.free_shipping_threshold !== undefined ? (body.free_shipping_threshold ? Number(body.free_shipping_threshold) : null) : existing.free_shipping_threshold,
+        body.cod_available !== undefined ? (body.cod_available ? 1 : 0) : existing.cod_available,
+        body.cod_fee !== undefined ? Number(body.cod_fee) : existing.cod_fee,
+        body.estimated_days !== undefined ? sanitizeText(body.estimated_days) : existing.estimated_days,
+        body.is_active !== undefined ? (body.is_active ? 1 : 0) : existing.is_active,
+        new Date().toISOString(),
+        id,
+      );
+      logActivity(user, 'update', 'shipping_rule', id, `Updated shipping rule #${id}`, ip);
+      return ok(res, db.prepare('SELECT * FROM shipping_rules WHERE id = ?').get(id));
+    }
+    if (shipIdMatch && req.method === 'DELETE') {
+      const user = requireCap(req, res, 'ayuntra_manage_shipping');
+      if (!user) return;
+      const id = Number(shipIdMatch[1]);
+      db.prepare('UPDATE shipping_rules SET deleted_at = ? WHERE id = ?').run(new Date().toISOString(), id);
+      logActivity(user, 'soft_delete', 'shipping_rule', id, `Deleted shipping rule #${id}`, ip);
+      return ok(res, { id, deleted: true });
     }
 
     // Media Library (Base64/JSON upload for zero-dependency reliability + strict MIME check)
@@ -1392,7 +1686,12 @@ const server = http.createServer(async (req, res) => {
       const asset = db.prepare('SELECT * FROM media_assets WHERE id = ?').get(id);
       if (!asset) return fail(res, 'not_found', 'Media not found.', 404);
       const usedInSec = db.prepare('SELECT COUNT(*) AS c FROM homepage_sections WHERE deleted_at IS NULL AND content_json LIKE ?').get(`%${asset.url}%`).c;
-      if (usedInSec > 0) return fail(res, 'dependency_conflict', 'Asset is currently used in a Homepage section.', 409);
+      const usedInProd = db.prepare('SELECT COUNT(*) AS c FROM products WHERE deleted_at IS NULL AND images_json LIKE ?').get(`%${asset.url}%`).c;
+      const usedInCat = db.prepare('SELECT COUNT(*) AS c FROM categories WHERE image_url LIKE ?').get(`%${asset.url}%`).c;
+      const usedInCms = db.prepare('SELECT COUNT(*) AS c FROM cms_items WHERE deleted_at IS NULL AND media_url LIKE ?').get(`%${asset.url}%`).c;
+      if (usedInSec + usedInProd + usedInCat + usedInCms > 0) {
+        return fail(res, 'dependency_conflict', 'Asset is currently referenced by a product, category, CMS item, or homepage section.', 409);
+      }
       db.prepare('DELETE FROM media_assets WHERE id = ?').run(id);
       logActivity(user, 'hard_delete', 'media', id, `Deleted media #${id}`, ip);
       return ok(res, { id, deleted: true });

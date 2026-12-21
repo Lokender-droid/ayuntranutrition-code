@@ -143,9 +143,37 @@ export function initDatabase() {
       from_status TEXT NULL,
       to_status TEXT NOT NULL,
       note TEXT DEFAULT '',
+      is_public INTEGER NOT NULL DEFAULT 1,
       actor_id INTEGER NULL,
       actor_name TEXT DEFAULT 'System',
       created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS product_reviews (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      product_id INTEGER NOT NULL,
+      user_id INTEGER NULL,
+      author_name TEXT NOT NULL,
+      rating INTEGER NOT NULL,
+      title TEXT DEFAULT '',
+      comment TEXT NOT NULL,
+      verified_purchase INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS stock_alerts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      product_id INTEGER NOT NULL,
+      variant_id INTEGER NULL,
+      email TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE(product_id, variant_id, email)
+    );
+
+    CREATE TABLE IF NOT EXISTS password_resets (
+      token TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      expires_at TEXT NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS homepage_sections (
@@ -248,7 +276,15 @@ export function initDatabase() {
   const prodCols = db.prepare('PRAGMA table_info(products)').all().map((c) => c.name);
   if (!prodCols.includes('addons_json')) db.exec("ALTER TABLE products ADD COLUMN addons_json TEXT NOT NULL DEFAULT '[]'");
 
+  const histCols = db.prepare('PRAGMA table_info(order_status_history)').all().map((c) => c.name);
+  if (!histCols.includes('is_public')) db.exec('ALTER TABLE order_status_history ADD COLUMN is_public INTEGER NOT NULL DEFAULT 1');
+
+  const shipCols = db.prepare('PRAGMA table_info(shipping_rules)').all().map((c) => c.name);
+  if (!shipCols.includes('min_order_amount')) db.exec('ALTER TABLE shipping_rules ADD COLUMN min_order_amount REAL NOT NULL DEFAULT 0');
+  if (!shipCols.includes('max_order_amount')) db.exec('ALTER TABLE shipping_rules ADD COLUMN max_order_amount REAL NULL');
+
   seedIfEmpty();
+  seedExtraReviews();
 }
 
 function seedIfEmpty() {
@@ -908,4 +944,21 @@ function seedIfEmpty() {
     'Vikram Deshmukh',
     now,
   );
+}
+
+function seedExtraReviews() {
+  const count = db.prepare('SELECT COUNT(*) AS c FROM product_reviews').get().c;
+  if (count > 0) return;
+  const now = new Date().toISOString();
+  const reviews = [
+    [1, 8, 'Priya Menon', 5, 'Noticeable calm within 2 weeks', 'Zero stomach upset unlike cheaper root+leaf blends. My deep sleep duration improved consistently.', 1],
+    [1, null, 'Karthik Reddy', 5, 'Clean recovery after evening runs', 'Love that the batch COA and 5% withanolides are printed transparently.', 1],
+    [2, 8, 'Priya Menon', 5, 'Purest resin texture', 'Dissolves cleanly in warm water with zero gritty residue. Great morning focus without caffeine crash.', 1],
+    [3, null, 'Rohan Deshpande', 5, 'Zero bloating plant protein', 'Finally a fermented pea + rice protein in India that mixes smooth and tastes like real cacao.', 1],
+    [4, null, 'Arjun Mehta', 5, 'Saved my marathon training', 'Balanced sodium-potassium without syrupy sweetness.', 1],
+  ];
+  const stmt = db.prepare(
+    'INSERT INTO product_reviews (product_id, user_id, author_name, rating, title, comment, verified_purchase, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+  );
+  for (const r of reviews) stmt.run(...r, now);
 }

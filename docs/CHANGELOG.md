@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0] - 2026-12-21
+### Added & Fixed (Senior Developer E-Commerce Audit EC-01 through EC-24)
+- **Storefront UX (`EC-01`–`EC-05`, `EC-24`)**: Fixed `/category/:slug` pill navigation via `useNavigate()`, added `min_price`/`max_price` filtering, out-of-stock variant disabling & atomic variant stock decrements, Verified Customer Reviews (`GET/POST /products/:slug/reviews`), Out-of-Stock Notify Me capture (`POST /products/:id/notify-stock`), Sticky Mobile Add-to-Bag bar, and `NotFoundPage` 404 route.
+- **Pricing, GST, Coupons & Checkout (`EC-06`–`EC-10`, `EC-23`)**: Enforced coupon `expires_at` & `max_uses` limits, computed GST proportionally on post-discount taxable value, matched active shipping rules by state codes & subtotal ranges, enforced `cod_enabled`/`razorpay_enabled` feature flags, added Pending Razorpay retry (`POST /account/orders/:id/retry-payment`), and implemented atomic SQL stock decrements.
+- **Account, Security & Admin Operations (`EC-11`–`EC-14`, `EC-19`–`EC-21`)**: Added Address Book sync, Printable GST Tax Invoice modal, Forgot/Reset/Change Password endpoints & UI, `is_public` visibility filter on order tracking notes, Coupon & Shipping Rule Edit Modals, Admin Orders search & status filter tabs, and extended Media dependency reference checks.
+- **WordPress + WooCommerce Plugin Parity (`EC-15`–`EC-18`)**: Added product `addon_ids` processing, `/admin/coupons`, `/admin/blog`, `/admin/customers`, `/admin/export/{entity}`, category `icon`/`show_in_menu`/`image_url` term meta persistence, `_price` meta queries, normalized `track_order` lookup, `stock_alerts` DB table, and 25 MB/video upload support in PHP.
+
 ## [1.0.0] - 2026-12-18
 ### Added
 - **WordPress Plugin (`ayuntra-commerce`)**: PHP 8.2+ WooCommerce-compatible commerce engine with 8 custom `wp_ayuntra_*` tables, 7 backend-enforced RBAC roles, REST controllers (`/wp-json/ayuntra/v1/*`), Razorpay HMAC-SHA256 verification + webhooks, COD, WordPress SEO shell (`spa-shell.php`), JSON-LD structured data, and XML sitemap.

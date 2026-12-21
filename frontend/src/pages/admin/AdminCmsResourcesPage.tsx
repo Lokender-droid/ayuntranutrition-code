@@ -213,106 +213,325 @@ export const AdminCategoriesPage: React.FC = () => {
   );
 };
 
+interface CouponRow {
+  id: number;
+  code: string;
+  discount_type: 'percent' | 'fixed';
+  amount: number;
+  minimum_amount: number;
+  max_uses: number | null;
+  used_count?: number;
+  expires_at: string | null;
+  is_active: number | boolean;
+}
+
 export const AdminCouponsPage: React.FC = () => {
   const qc = useQueryClient();
   const { pushToast } = useToast();
   const [code, setCode] = useState('');
   const [amount, setAmount] = useState(15);
+  const [minAmount, setMinAmount] = useState(499);
+  const [maxUses, setMaxUses] = useState<string>('500');
+  const [expiresAt, setExpiresAt] = useState('');
   const [type, setType] = useState<'percent' | 'fixed'>('percent');
+  const [editingCoupon, setEditingCoupon] = useState<CouponRow | null>(null);
 
   const { data: coupons = [] } = useQuery({
     queryKey: ['admin-coupons'],
-    queryFn: async () => (await apiRequest<Array<{ id: number; code: string; discount_type: string; amount: number; minimum_amount: number }>>('/admin/coupons')).data,
+    queryFn: async () => (await apiRequest<CouponRow[]>('/admin/coupons')).data,
   });
 
   const addCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiRequest('/admin/coupons', { method: 'POST', body: JSON.stringify({ code, discount_type: type, amount, minimum_amount: 499 }) });
+    await apiRequest('/admin/coupons', {
+      method: 'POST',
+      body: JSON.stringify({
+        code,
+        discount_type: type,
+        amount,
+        minimum_amount: minAmount,
+        max_uses: maxUses ? Number(maxUses) : null,
+        expires_at: expiresAt || null,
+        is_active: true,
+      }),
+    });
     setCode('');
+    setExpiresAt('');
     await qc.invalidateQueries({ queryKey: ['admin-coupons'] });
     pushToast('Coupon created');
   };
 
+  const saveEditCoupon = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCoupon) return;
+    await apiRequest(`/admin/coupons/${editingCoupon.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        code: editingCoupon.code,
+        discount_type: editingCoupon.discount_type,
+        amount: editingCoupon.amount,
+        minimum_amount: editingCoupon.minimum_amount,
+        max_uses: editingCoupon.max_uses,
+        expires_at: editingCoupon.expires_at,
+        is_active: Boolean(editingCoupon.is_active),
+      }),
+    });
+    setEditingCoupon(null);
+    await qc.invalidateQueries({ queryKey: ['admin-coupons'] });
+    pushToast('Coupon updated');
+  };
+
   return (
     <div className="space-y-6">
-      <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D]">Coupons & Promotions</h1>
-      <form onSubmit={addCoupon} className="rounded-2xl border border-[#E2D8C4] bg-white p-4 grid grid-cols-1 sm:grid-cols-4 gap-3">
-        <input required value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="Code (e.g. MONSOON20)" className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+      <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D]">Coupons &amp; Promotions</h1>
+      <form onSubmit={addCoupon} className="rounded-2xl border border-[#E2D8C4] bg-white p-4 grid grid-cols-1 sm:grid-cols-6 gap-3">
+        <input required value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="Code (e.g. MONSOON20)" className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm sm:col-span-2" />
         <select value={type} onChange={(e) => setType(e.target.value as 'percent' | 'fixed')} className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm bg-white">
           <option value="percent">Percent %</option>
           <option value="fixed">Flat ₹</option>
         </select>
-        <input type="number" required value={amount} onChange={(e) => setAmount(Number(e.target.value))} className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
-        <button type="submit" className="min-h-[42px] rounded-full bg-[#0F241D] text-sm font-bold text-white cursor-pointer">Create Coupon</button>
+        <input type="number" required value={amount} onChange={(e) => setAmount(Number(e.target.value))} placeholder="Amount" className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+        <input type="number" value={minAmount} onChange={(e) => setMinAmount(Number(e.target.value))} placeholder="Min ₹" className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+        <input type="date" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} aria-label="Expiry date" className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+        <input type="number" value={maxUses} onChange={(e) => setMaxUses(e.target.value)} placeholder="Max uses" className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+        <button type="submit" className="min-h-[42px] rounded-full bg-[#0F241D] text-sm font-bold text-white cursor-pointer sm:col-span-2">Create Coupon</button>
       </form>
       <div className="rounded-2xl border border-[#E2D8C4] bg-white divide-y divide-[#EFE7D8]">
         {coupons.map((c) => (
-          <div key={c.id} className="p-4 flex items-center justify-between">
+          <div key={c.id} className="p-4 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="font-bold text-[#0F241D]">{c.code}</div>
-              <div className="text-xs text-[#4D5E57]">{c.discount_type === 'percent' ? `${c.amount}% off` : `₹${c.amount} off`} • Min ₹{c.minimum_amount}</div>
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-[#0F241D]">{c.code}</span>
+                <Badge tone={c.is_active ? 'success' : 'danger'}>{c.is_active ? 'Active' : 'Inactive'}</Badge>
+              </div>
+              <div className="text-xs text-[#4D5E57]">
+                {c.discount_type === 'percent' ? `${c.amount}% off` : `₹${c.amount} off`} • Min ₹{c.minimum_amount}
+                {c.max_uses ? ` • Used ${c.used_count || 0}/${c.max_uses}` : ''}
+                {c.expires_at ? ` • Expires ${String(c.expires_at).slice(0, 10)}` : ''}
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={async () => {
-                await apiRequest(`/admin/coupons/${c.id}`, { method: 'DELETE' });
-                await qc.invalidateQueries({ queryKey: ['admin-coupons'] });
-                pushToast('Coupon deleted');
-              }}
-              className="p-2 text-red-700 hover:bg-red-50 rounded-lg cursor-pointer"
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                aria-label={`Edit coupon ${c.code}`}
+                onClick={() => setEditingCoupon(c)}
+                className="p-2 text-[#0F241D] hover:bg-[#EFE7D8] rounded-lg cursor-pointer"
+              >
+                <Edit2 className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                aria-label={`Delete coupon ${c.code}`}
+                onClick={async () => {
+                  await apiRequest(`/admin/coupons/${c.id}`, { method: 'DELETE' });
+                  await qc.invalidateQueries({ queryKey: ['admin-coupons'] });
+                  pushToast('Coupon deleted');
+                }}
+                className="p-2 text-red-700 hover:bg-red-50 rounded-lg cursor-pointer"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         ))}
       </div>
+
+      <Modal open={Boolean(editingCoupon)} onClose={() => setEditingCoupon(null)} title={`Edit Coupon ${editingCoupon?.code || ''}`}>
+        {editingCoupon && (
+          <form onSubmit={saveEditCoupon} className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Code</label>
+                <input required value={editingCoupon.code} onChange={(e) => setEditingCoupon({ ...editingCoupon, code: e.target.value.toUpperCase() })} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Type</label>
+                <select value={editingCoupon.discount_type} onChange={(e) => setEditingCoupon({ ...editingCoupon, discount_type: e.target.value as 'percent' | 'fixed' })} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm bg-white">
+                  <option value="percent">Percent %</option>
+                  <option value="fixed">Flat ₹</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Amount</label>
+                <input type="number" required value={editingCoupon.amount} onChange={(e) => setEditingCoupon({ ...editingCoupon, amount: Number(e.target.value) })} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Minimum Order ₹</label>
+                <input type="number" value={editingCoupon.minimum_amount} onChange={(e) => setEditingCoupon({ ...editingCoupon, minimum_amount: Number(e.target.value) })} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Max Uses</label>
+                <input type="number" value={editingCoupon.max_uses ?? ''} onChange={(e) => setEditingCoupon({ ...editingCoupon, max_uses: e.target.value ? Number(e.target.value) : null })} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Expiry Date</label>
+                <input type="date" value={editingCoupon.expires_at ? String(editingCoupon.expires_at).slice(0, 10) : ''} onChange={(e) => setEditingCoupon({ ...editingCoupon, expires_at: e.target.value || null })} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+              </div>
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
+              <input type="checkbox" checked={Boolean(editingCoupon.is_active)} onChange={(e) => setEditingCoupon({ ...editingCoupon, is_active: e.target.checked })} className="h-4 w-4 accent-[#0F241D]" />
+              Coupon Active
+            </label>
+            <button type="submit" className="min-h-[44px] w-full rounded-full bg-[#0F241D] text-xs font-bold text-white cursor-pointer">Save Coupon Changes</button>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 };
+
+interface ShippingRuleRow {
+  id: number;
+  name: string;
+  state_codes: string;
+  min_order_amount: number;
+  max_order_amount: number | null;
+  flat_rate: number;
+  free_shipping_threshold: number | null;
+  cod_available: number | boolean;
+  cod_fee: number;
+  estimated_days: string;
+  is_active: number | boolean;
+}
 
 export const AdminShippingPage: React.FC = () => {
   const qc = useQueryClient();
   const { pushToast } = useToast();
   const [name, setName] = useState('');
+  const [stateCodes, setStateCodes] = useState('*');
   const [flatRate, setFlatRate] = useState(99);
   const [threshold, setThreshold] = useState(999);
+  const [codFee, setCodFee] = useState(49);
+  const [codAvailable, setCodAvailable] = useState(true);
+  const [editingRule, setEditingRule] = useState<ShippingRuleRow | null>(null);
 
   const { data: rules = [] } = useQuery({
     queryKey: ['admin-shipping'],
-    queryFn: async () => (await apiRequest<Array<{ id: number; name: string; flat_rate: number; free_shipping_threshold: number; cod_fee: number; estimated_days: string }>>('/admin/shipping-rules')).data,
+    queryFn: async () => (await apiRequest<ShippingRuleRow[]>('/admin/shipping-rules')).data,
   });
 
   const addRule = async (e: React.FormEvent) => {
     e.preventDefault();
     await apiRequest('/admin/shipping-rules', {
       method: 'POST',
-      body: JSON.stringify({ name, flat_rate: flatRate, free_shipping_threshold: threshold }),
+      body: JSON.stringify({
+        name,
+        state_codes: stateCodes || '*',
+        flat_rate: flatRate,
+        free_shipping_threshold: threshold,
+        cod_fee: codFee,
+        cod_available: codAvailable,
+      }),
     });
     setName('');
+    setStateCodes('*');
     await qc.invalidateQueries({ queryKey: ['admin-shipping'] });
     pushToast('Shipping rule saved');
   };
 
+  const saveEditRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingRule) return;
+    await apiRequest(`/admin/shipping-rules/${editingRule.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(editingRule),
+    });
+    setEditingRule(null);
+    await qc.invalidateQueries({ queryKey: ['admin-shipping'] });
+    pushToast('Shipping rule updated');
+  };
+
   return (
     <div className="space-y-6">
-      <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D]">Shipping & COD Rules</h1>
-      <form onSubmit={addRule} className="rounded-2xl border border-[#E2D8C4] bg-white p-4 grid grid-cols-1 sm:grid-cols-4 gap-3">
-        <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Rule Name" className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+      <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D]">Shipping &amp; COD Rules</h1>
+      <form onSubmit={addRule} className="rounded-2xl border border-[#E2D8C4] bg-white p-4 grid grid-cols-1 sm:grid-cols-6 gap-3">
+        <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Zone / Rule Name" className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm sm:col-span-2" />
+        <input value={stateCodes} onChange={(e) => setStateCodes(e.target.value)} placeholder="States (* or MH,KA)" className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
         <input type="number" value={flatRate} onChange={(e) => setFlatRate(Number(e.target.value))} placeholder="Flat Rate ₹" className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
         <input type="number" value={threshold} onChange={(e) => setThreshold(Number(e.target.value))} placeholder="Free Above ₹" className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
-        <button type="submit" className="min-h-[42px] rounded-full bg-[#0F241D] text-sm font-bold text-white cursor-pointer">Add Rule</button>
+        <input type="number" value={codFee} onChange={(e) => setCodFee(Number(e.target.value))} placeholder="COD Fee ₹" className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+        <label className="inline-flex items-center gap-2 text-xs font-semibold sm:col-span-2 cursor-pointer">
+          <input type="checkbox" checked={codAvailable} onChange={(e) => setCodAvailable(e.target.checked)} className="h-4 w-4 accent-[#0F241D]" />
+          COD Enabled in Zone
+        </label>
+        <button type="submit" className="min-h-[42px] rounded-full bg-[#0F241D] text-sm font-bold text-white cursor-pointer sm:col-span-2">Add Rule</button>
       </form>
       <div className="rounded-2xl border border-[#E2D8C4] bg-white divide-y divide-[#EFE7D8]">
         {rules.map((r) => (
-          <div key={r.id} className="p-4 flex flex-wrap justify-between gap-2 text-sm">
+          <div key={r.id} className="p-4 flex flex-wrap items-center justify-between gap-2 text-sm">
             <div>
-              <div className="font-bold text-[#0F241D]">{r.name}</div>
-              <div className="text-xs text-[#4D5E57]">Flat ₹{r.flat_rate} • Free above ₹{r.free_shipping_threshold} • COD Fee ₹{r.cod_fee}</div>
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-[#0F241D]">{r.name}</span>
+                <Badge tone="sand">{r.estimated_days}</Badge>
+                {!r.cod_available && <Badge tone="danger">No COD</Badge>}
+              </div>
+              <div className="text-xs text-[#4D5E57]">
+                States: {r.state_codes || '*'} • Flat ₹{r.flat_rate} • Free above ₹{r.free_shipping_threshold ?? 0} • COD Fee ₹{r.cod_fee}
+              </div>
             </div>
-            <Badge tone="sand">{r.estimated_days}</Badge>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                aria-label={`Edit rule ${r.name}`}
+                onClick={() => setEditingRule(r)}
+                className="p-2 text-[#0F241D] hover:bg-[#EFE7D8] rounded-lg cursor-pointer"
+              >
+                <Edit2 className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                aria-label={`Delete rule ${r.name}`}
+                onClick={async () => {
+                  await apiRequest(`/admin/shipping-rules/${r.id}`, { method: 'DELETE' });
+                  await qc.invalidateQueries({ queryKey: ['admin-shipping'] });
+                  pushToast('Shipping rule deleted');
+                }}
+                className="p-2 text-red-700 hover:bg-red-50 rounded-lg cursor-pointer"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         ))}
       </div>
+
+      <Modal open={Boolean(editingRule)} onClose={() => setEditingRule(null)} title={`Edit Rule — ${editingRule?.name || ''}`}>
+        {editingRule && (
+          <form onSubmit={saveEditRule} className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="col-span-2">
+                <label className="block text-xs font-semibold mb-1">Zone / Rule Name</label>
+                <input required value={editingRule.name} onChange={(e) => setEditingRule({ ...editingRule, name: e.target.value })} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">States (* or comma-separated)</label>
+                <input value={editingRule.state_codes} onChange={(e) => setEditingRule({ ...editingRule, state_codes: e.target.value })} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Estimated Days</label>
+                <input value={editingRule.estimated_days} onChange={(e) => setEditingRule({ ...editingRule, estimated_days: e.target.value })} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Flat Rate ₹</label>
+                <input type="number" value={editingRule.flat_rate} onChange={(e) => setEditingRule({ ...editingRule, flat_rate: Number(e.target.value) })} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Free Shipping Above ₹</label>
+                <input type="number" value={editingRule.free_shipping_threshold ?? ''} onChange={(e) => setEditingRule({ ...editingRule, free_shipping_threshold: e.target.value ? Number(e.target.value) : null })} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">COD Fee ₹</label>
+                <input type="number" value={editingRule.cod_fee} onChange={(e) => setEditingRule({ ...editingRule, cod_fee: Number(e.target.value) })} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+              </div>
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
+              <input type="checkbox" checked={Boolean(editingRule.cod_available)} onChange={(e) => setEditingRule({ ...editingRule, cod_available: e.target.checked })} className="h-4 w-4 accent-[#0F241D]" />
+              COD Available in Zone
+            </label>
+            <button type="submit" className="min-h-[44px] w-full rounded-full bg-[#0F241D] text-xs font-bold text-white cursor-pointer">Save Rule Changes</button>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 };
@@ -906,6 +1125,26 @@ export const AdminSettingsPage: React.FC = () => {
             Razorpay Key Secret (Server-Only • {settings.razorpay_key_secret_configured ? 'Configured' : 'Not set'})
           </label>
           <input type="password" placeholder="Leave blank to keep existing secret" onChange={(e) => setForm({ ...form, razorpay_key_secret: e.target.value })} className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <label className="inline-flex items-center gap-2 rounded-xl border border-[#E2D8C4] bg-[#FBF9F5] p-3 text-xs font-semibold cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.razorpay_enabled ?? settings.razorpay_enabled !== false}
+              onChange={(e) => setForm({ ...form, razorpay_enabled: e.target.checked })}
+              className="h-4 w-4 accent-[#0F241D]"
+            />
+            Enable Razorpay Online Payments
+          </label>
+          <label className="inline-flex items-center gap-2 rounded-xl border border-[#E2D8C4] bg-[#FBF9F5] p-3 text-xs font-semibold cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.cod_enabled ?? settings.cod_enabled !== false}
+              onChange={(e) => setForm({ ...form, cod_enabled: e.target.checked })}
+              className="h-4 w-4 accent-[#0F241D]"
+            />
+            Enable Cash on Delivery (COD)
+          </label>
         </div>
         <button type="submit" className="min-h-[44px] rounded-full bg-[#0F241D] px-6 text-sm font-bold text-white cursor-pointer">
           Save Settings

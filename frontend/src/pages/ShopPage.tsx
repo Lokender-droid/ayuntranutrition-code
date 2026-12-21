@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Search, SlidersHorizontal } from 'lucide-react';
 import { apiRequest } from '../lib/api';
@@ -13,12 +13,14 @@ import type { Product } from '../types/commerce';
 
 export const ShopPage: React.FC = () => {
   const { slug } = useParams();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialQ = searchParams.get('q') || '';
   const [search, setSearch] = useState(initialQ);
-  const [selectedCat, setSelectedCat] = useState(slug || '');
   const [sort, setSort] = useState('newest');
   const [inStockOnly, setInStockOnly] = useState(false);
+  const [minPrice, setMinPrice] = useState('');
+  const [maxPrice, setMaxPrice] = useState('');
   const [page, setPage] = useState(1);
 
   const { data: categories = [] } = useCategories();
@@ -26,10 +28,16 @@ export const ShopPage: React.FC = () => {
   const { user } = useAuth();
   const { pushToast } = useToast();
 
-  const activeCategory = slug ?? selectedCat;
+  const activeCategory = slug || '';
+
+  const selectCategory = (nextSlug: string) => {
+    setPage(1);
+    const qsStr = search.trim() ? `?q=${encodeURIComponent(search.trim())}` : '';
+    navigate(nextSlug ? `/category/${nextSlug}${qsStr}` : `/shop${qsStr}`);
+  };
 
   const { data: res, isLoading } = useQuery({
-    queryKey: ['shop-products', activeCategory, search, sort, inStockOnly, page],
+    queryKey: ['shop-products', activeCategory, search, sort, inStockOnly, minPrice, maxPrice, page],
     queryFn: async () => {
       const qs = new URLSearchParams({
         page: String(page),
@@ -39,6 +47,8 @@ export const ShopPage: React.FC = () => {
       if (activeCategory) qs.set('category', activeCategory);
       if (search.trim()) qs.set('search', search.trim());
       if (inStockOnly) qs.set('in_stock', 'true');
+      if (minPrice.trim()) qs.set('min_price', minPrice.trim());
+      if (maxPrice.trim()) qs.set('max_price', maxPrice.trim());
       return apiRequest<Product[]>(`/products?${qs.toString()}`);
     },
   });
@@ -93,10 +103,7 @@ export const ShopPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => {
-              setSelectedCat('');
-              setPage(1);
-            }}
+            onClick={() => selectCategory('')}
             className={`min-h-[38px] rounded-full px-4 text-xs font-semibold cursor-pointer transition-colors ${
               !activeCategory ? 'bg-[#0F241D] text-white' : 'bg-[#EFE7D8] text-[#111D18] hover:bg-[#E2D8C4]'
             }`}
@@ -107,10 +114,7 @@ export const ShopPage: React.FC = () => {
             <button
               key={cat.id}
               type="button"
-              onClick={() => {
-                setSelectedCat(cat.slug);
-                setPage(1);
-              }}
+              onClick={() => selectCategory(cat.slug)}
               className={`min-h-[38px] rounded-full px-4 text-xs font-semibold cursor-pointer transition-colors ${
                 activeCategory === cat.slug
                   ? 'bg-[#0F241D] text-white'
@@ -136,6 +140,34 @@ export const ShopPage: React.FC = () => {
               placeholder="Filter formulations..."
               aria-label="Filter formulations"
               className="min-h-[40px] w-full sm:w-56 rounded-full border border-[#D4CBB8] pl-9 pr-3 text-xs sm:text-sm focus:border-[#0F241D] focus:outline-none"
+            />
+          </div>
+
+          <div className="inline-flex items-center gap-1.5">
+            <input
+              type="number"
+              min={0}
+              value={minPrice}
+              onChange={(e) => {
+                setMinPrice(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Min ₹"
+              aria-label="Minimum price"
+              className="min-h-[40px] w-20 rounded-full border border-[#D4CBB8] px-3 text-xs focus:border-[#0F241D] focus:outline-none"
+            />
+            <span className="text-xs text-[#4D5E57]">-</span>
+            <input
+              type="number"
+              min={0}
+              value={maxPrice}
+              onChange={(e) => {
+                setMaxPrice(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Max ₹"
+              aria-label="Maximum price"
+              className="min-h-[40px] w-20 rounded-full border border-[#D4CBB8] px-3 text-xs focus:border-[#0F241D] focus:outline-none"
             />
           </div>
 
@@ -180,8 +212,10 @@ export const ShopPage: React.FC = () => {
             type="button"
             onClick={() => {
               setSearch('');
-              setSelectedCat('');
               setInStockOnly(false);
+              setMinPrice('');
+              setMaxPrice('');
+              selectCategory('');
             }}
             className="rounded-full bg-[#0F241D] px-6 py-2.5 text-sm font-semibold text-white cursor-pointer"
           >

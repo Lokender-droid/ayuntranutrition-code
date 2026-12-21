@@ -86,6 +86,11 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
             'callback'            => [$this, 'cancel_customer_order'],
             'permission_callback' => fn() => $this->require_logged_in(),
         ]);
+        register_rest_route($this->namespace, '/account/orders/(?P<id>\d+)/retry-payment', [
+            'methods'             => WP_REST_Server::CREATABLE,
+            'callback'            => [$this, 'retry_customer_order_payment'],
+            'permission_callback' => fn() => $this->require_logged_in(),
+        ]);
 
         // Admin Order Management
         register_rest_route($this->namespace, '/admin/orders', [
@@ -120,6 +125,12 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
         $product_id = (int) ($body['product_id'] ?? 0);
         $variant_id = !empty($body['variant_id']) ? (int) $body['variant_id'] : null;
         $qty        = max(1, min(20, (int) ($body['quantity'] ?? 1)));
+        $raw_addons = is_array($body['addon_ids'] ?? null) ? $body['addon_ids'] : [];
+        $addon_ids  = array_values(array_unique(array_filter(array_map(
+            fn($id) => sanitize_key((string) $id),
+            $raw_addons
+        ))));
+        sort($addon_ids);
 
         $wc_target = function_exists('wc_get_product') ? wc_get_product($variant_id ?: $product_id) : null;
         if (!$wc_target || !$wc_target->is_in_stock()) {
@@ -128,7 +139,8 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
 
         $cart = $this->load_or_init_cart($request);
         $items = $cart['items'];
-        $key = $product_id . ':' . ($variant_id ?? 0);
+        $addon_sig = $addon_ids !== [] ? implode(',', $addon_ids) : 'none';
+        $key = $product_id . ':' . ($variant_id ?? 0) . ':' . $addon_sig;
 
         $new_qty = ($items[$key]['quantity'] ?? 0) + $qty;
         $stock_qty = $wc_target->managing_stock() ? (int) $wc_target->get_stock_quantity() : 99;
@@ -140,6 +152,7 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
             'item_key'   => $key,
             'product_id' => $product_id,
             'variant_id' => $variant_id,
+            'addon_ids'  => $addon_ids,
             'quantity'   => $new_qty,
         ];
 
@@ -162,7 +175,14 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
         if ($qty <= 0) {
             unset($cart['items'][$key]);
         } else {
-            $cart['items'][$key]['quantity'] = min(20, $qty);
+            $entry = $cart['items'][$key];
+            $wc_target = function_exists('wc_get_product') ? wc_get_product($entry['variant_id'] ?: $entry['product_id']) : null;
+            $stock_qty = ($wc_target && $wc_target->managing_stock()) ? (int) $wc_target->get_stock_quantity() : 99;
+            $capped = min(20, $qty);
+            if ($wc_target && (!$wc_target->is_in_stock() || $capped > $stock_qty)) {
+                return $this->fail('insufficient_stock', "Only {$stock_qty} units available in stock.", 409);
+            }
+            $cart['items'][$key]['quantity'] = $capped;
         }
 
         $this->persist_cart($cart);
@@ -230,21 +250,44 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
             return $this->fail('invalid_payment_method', 'Unsupported payment method.', 422);
         }
 
+        $settings = (array) get_option('ayuntra_store_settings', []);
+        if ($payment_method === 'cod' && array_key_exists('cod_enabled', $settings) && !$settings['cod_enabled']) {
+            return $this->fail('payment_method_disabled', 'Cash on Delivery is currently disabled.', 422);
+        }
+        if ($payment_method === 'razorpay' && array_key_exists('razorpay_enabled', $settings) && !$settings['razorpay_enabled']) {
+            return $this->fail('payment_method_disabled', 'Online Razorpay payment is currently disabled.', 422);
+        }
+
         $cart = $this->load_or_init_cart($request);
         if (empty($cart['items'])) {
             return $this->fail('empty_cart', 'Your cart is empty.', 400);
         }
 
         $totals = $this->calculate_cart_totals($cart, (string) ($address['state'] ?? ''), $payment_method);
+        if ($payment_method === 'cod' && empty($totals['cod_available'])) {
+            return $this->fail('cod_unavailable', 'Cash on Delivery is not available for this order or shipping zone.', 422);
+        }
 
         $order = wc_create_order(['customer_id' => get_current_user_id()]);
         foreach ($totals['items'] as $line) {
             $product = wc_get_product($line['variant_id'] ?: $line['product_id']);
-            if (!$product || !$product->is_in_stock()) {
+            $qty = (int) $line['quantity'];
+            $stock_qty = ($product && $product->managing_stock()) ? (int) $product->get_stock_quantity() : 99;
+            if (!$product || !$product->is_in_stock() || $qty > $stock_qty) {
                 $order->delete(true);
-                return $this->fail('stock_conflict', "{$line['name']} is out of stock.", 409);
+                return $this->fail('stock_conflict', "{$line['name']} does not have {$qty} units in stock.", 409);
             }
-            $order->add_product($product, (int) $line['quantity']);
+            $item_id = $order->add_product($product, $qty);
+            if ($item_id && !empty($line['addons']) && ($line['addons_total'] ?? 0) > 0) {
+                $item = $order->get_item($item_id);
+                if ($item) {
+                    $addon_names = implode(', ', array_map(fn($a) => $a['name'], $line['addons']));
+                    $item->add_meta_data('Add-ons', $addon_names);
+                    $item->set_subtotal((float) $line['line_total']);
+                    $item->set_total((float) $line['line_total']);
+                    $item->save();
+                }
+            }
         }
 
         $order->set_address([
@@ -285,17 +328,27 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
         }
 
         // Razorpay Order creation (server-side secret never leaves PHP)
+        $rzp = $this->create_razorpay_order_for_wc_order($order, (float) $totals['grand_total']);
+        if (is_wp_error($rzp)) {
+            $order->delete(true);
+            $code = $rzp->get_error_code();
+            return $this->fail($code, $rzp->get_error_message(), $code === 'razorpay_unconfigured' ? 503 : 502);
+        }
+
+        return $this->ok($rzp, [], 201);
+    }
+
+    private function create_razorpay_order_for_wc_order(WC_Order $order, float $grand_total) {
         $secrets = (array) get_option('ayuntra_razorpay_secrets', []);
         $settings = (array) get_option('ayuntra_store_settings', []);
         $key_id = (string) ($settings['razorpay_key_id'] ?? '');
         $key_secret = (string) ($secrets['key_secret'] ?? '');
 
         if ($key_id === '' || $key_secret === '') {
-            $order->delete(true);
-            return $this->fail('razorpay_unconfigured', 'Razorpay credentials are not configured in Admin Settings.', 503);
+            return new WP_Error('razorpay_unconfigured', 'Razorpay credentials are not configured in Admin Settings.');
         }
 
-        $amount_paise = (int) round($totals['grand_total'] * 100);
+        $amount_paise = (int) round($grand_total * 100);
         $rzp_resp = wp_remote_post('https://api.razorpay.com/v1/orders', [
             'headers' => [
                 'Authorization' => 'Basic ' . base64_encode($key_id . ':' . $key_secret),
@@ -311,8 +364,7 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
         ]);
 
         if (is_wp_error($rzp_resp) || wp_remote_retrieve_response_code($rzp_resp) >= 400) {
-            $order->delete(true);
-            return $this->fail('razorpay_order_failed', 'Could not initiate Razorpay order.', 502);
+            return new WP_Error('razorpay_order_failed', 'Could not initiate Razorpay order.');
         }
 
         $rzp_data = json_decode(wp_remote_retrieve_body($rzp_resp), true);
@@ -322,7 +374,7 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
         $order->save();
         $this->record_order_history($order->get_id(), 'new', 'pending', "Initiated Razorpay order {$rzp_order_id}");
 
-        return $this->ok([
+        return [
             'order_id'          => $order->get_id(),
             'order_number'      => $order->get_order_number(),
             'payment_method'    => 'razorpay',
@@ -330,7 +382,7 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
             'razorpay_key_id'   => $key_id,
             'amount_paise'      => $amount_paise,
             'currency'          => 'INR',
-        ], [], 201);
+        ];
     }
 
     public function verify_razorpay(WP_REST_Request $request): WP_REST_Response {
@@ -402,21 +454,38 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
             return $this->fail('rate_limited', 'Too many lookup requests.', 429);
         }
         $body = (array) $request->get_json_params();
-        $order_id = (int) preg_replace('/\D/', '', (string) ($body['order_number'] ?? ''));
+        $raw_num  = trim(sanitize_text_field((string) ($body['order_number'] ?? '')));
+        $clean_num = ltrim(strtoupper($raw_num), '#');
+        $order_id = (int) preg_replace('/\D/', '', $clean_num);
         $contact  = strtolower(trim(sanitize_text_field((string) ($body['contact'] ?? ''))));
 
         $order = function_exists('wc_get_order') ? wc_get_order($order_id) : null;
+        if (!$order && function_exists('wc_get_orders') && $clean_num !== '') {
+            $matches = wc_get_orders([
+                'limit'      => 1,
+                'meta_key'   => '_order_number',
+                'meta_value' => $clean_num,
+            ]);
+            if (!empty($matches)) {
+                $order = $matches[0];
+            }
+        }
         if (!$order) {
             return $this->fail('order_not_found', 'No matching order found.', 404);
         }
 
         $email = strtolower($order->get_billing_email());
         $phone = preg_replace('/\D/', '', $order->get_billing_phone());
-        if ($contact !== $email && $contact !== $phone) {
+        $contact_digits = preg_replace('/\D/', '', $contact);
+        $phone_match = $contact_digits !== '' && (
+            $contact_digits === $phone ||
+            (strlen($contact_digits) >= 10 && substr($contact_digits, -10) === substr($phone, -10))
+        );
+        if ($contact !== $email && !$phone_match) {
             return $this->fail('verification_failed', 'Order details do not match provided email or phone.', 403);
         }
 
-        return $this->ok($this->serialize_order($order));
+        return $this->ok($this->serialize_order($order, true));
     }
 
     public function customer_orders(): WP_REST_Response {
@@ -426,7 +495,24 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
             'orderby'     => 'date',
             'order'       => 'DESC',
         ]);
-        return $this->ok(array_map([$this, 'serialize_order'], $orders));
+        return $this->ok(array_map(fn($o) => $this->serialize_order($o, true), $orders));
+    }
+
+    public function retry_customer_order_payment(WP_REST_Request $request): WP_REST_Response {
+        $id = (int) $request->get_param('id');
+        $order = function_exists('wc_get_order') ? wc_get_order($id) : null;
+        if (!$order || (int) $order->get_customer_id() !== get_current_user_id()) {
+            return $this->fail('order_not_found', 'Order not found.', 404);
+        }
+        if ($order->get_status() !== 'pending') {
+            return $this->fail('invalid_status', 'Only pending orders can retry payment.', 409);
+        }
+        $rzp = $this->create_razorpay_order_for_wc_order($order, (float) $order->get_total());
+        if (is_wp_error($rzp)) {
+            $code = $rzp->get_error_code();
+            return $this->fail($code, $rzp->get_error_message(), $code === 'razorpay_unconfigured' ? 503 : 502);
+        }
+        return $this->ok($rzp);
     }
 
     public function cancel_customer_order(WP_REST_Request $request): WP_REST_Response {
@@ -486,7 +572,8 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
         $order->update_status($to_status, $note);
         $order->save();
 
-        $this->record_order_history($id, $prev, $to_status, $note);
+        $is_public = !array_key_exists('is_public', $body) || (bool) $body['is_public'];
+        $this->record_order_history($id, $prev, $to_status, $note, $is_public);
         Ayuntra_Security::log_activity('status_change', 'order', (string) $id, "Order #{$id} moved {$prev} -> {$to_status}");
         return $this->ok($this->serialize_order($order));
     }
@@ -563,31 +650,55 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
         global $wpdb;
         $line_items = [];
         $subtotal = 0.0;
-        $tax_total = 0.0;
+        $raw_tax_total = 0.0;
+        $addons_total_all = 0.0;
 
         foreach ($cart['items'] as $entry) {
             $product = function_exists('wc_get_product') ? wc_get_product($entry['variant_id'] ?: $entry['product_id']) : null;
             if (!$product) {
                 continue;
             }
+            $parent_product = !empty($entry['variant_id']) && function_exists('wc_get_product')
+                ? wc_get_product($entry['product_id'])
+                : $product;
+
+            $available_addons = json_decode((string) (($parent_product ?: $product)->get_meta('_ayuntra_addons') ?: '[]'), true) ?: [];
+            $selected_addon_ids = is_array($entry['addon_ids'] ?? null) ? $entry['addon_ids'] : [];
+            $chosen_addons = [];
+            $unit_addon_price = 0.0;
+            foreach ($available_addons as $ad) {
+                if (in_array((string) ($ad['id'] ?? ''), $selected_addon_ids, true)) {
+                    $ad_price = (float) ($ad['price'] ?? 0);
+                    $unit_addon_price += $ad_price;
+                    $chosen_addons[] = [
+                        'id'    => (string) ($ad['id'] ?? ''),
+                        'name'  => (string) ($ad['name'] ?? ''),
+                        'price' => $ad_price,
+                    ];
+                }
+            }
+
             $qty = (int) $entry['quantity'];
             $price = (float) $product->get_price();
-            $line_sub = round($price * $qty, 2);
-            $tax_rate = (float) ($product->get_meta('_ayuntra_tax_rate_percent') ?: 18);
+            $line_sub = round(($price + $unit_addon_price) * $qty, 2);
+            $addons_total_all += round($unit_addon_price * $qty, 2);
+            $tax_rate = (float) (($parent_product ?: $product)->get_meta('_ayuntra_tax_rate_percent') ?: 18);
             $line_tax = round($line_sub * ($tax_rate / 100), 2);
             $subtotal += $line_sub;
-            $tax_total += $line_tax;
+            $raw_tax_total += $line_tax;
 
             $line_items[] = [
-                'item_key'   => $entry['item_key'],
-                'product_id' => (int) $entry['product_id'],
-                'variant_id' => $entry['variant_id'],
-                'name'       => $product->get_name(),
-                'slug'       => $product->get_slug(),
-                'price'      => $price,
-                'quantity'   => $qty,
-                'line_total' => $line_sub,
-                'image_url'  => wp_get_attachment_image_url((int) $product->get_image_id(), 'medium') ?: '',
+                'item_key'     => $entry['item_key'],
+                'product_id'   => (int) $entry['product_id'],
+                'variant_id'   => $entry['variant_id'],
+                'name'         => $product->get_name(),
+                'slug'         => $product->get_slug(),
+                'price'        => $price,
+                'quantity'     => $qty,
+                'addons'       => $chosen_addons,
+                'addons_total' => round($unit_addon_price * $qty, 2),
+                'line_total'   => $line_sub,
+                'image_url'    => wp_get_attachment_image_url((int) $product->get_image_id(), 'medium') ?: '',
             ];
         }
 
@@ -595,9 +706,18 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
         $coupon_error = null;
         if (!empty($cart['coupon_code']) && class_exists('WC_Coupon')) {
             $coupon = new WC_Coupon($cart['coupon_code']);
-            if ($coupon->get_id() > 0) {
+            if ($coupon->get_id() <= 0) {
+                $coupon_error = "Coupon {$cart['coupon_code']} is invalid.";
+            } else {
+                $expiry = $coupon->get_date_expires();
+                $usage_limit = (int) $coupon->get_usage_limit();
+                $usage_count = (int) $coupon->get_usage_count();
                 $min = (float) $coupon->get_minimum_amount();
-                if ($min > 0 && $subtotal < $min) {
+                if ($expiry && $expiry->getTimestamp() < time()) {
+                    $coupon_error = "Coupon {$cart['coupon_code']} has expired.";
+                } elseif ($usage_limit > 0 && $usage_count >= $usage_limit) {
+                    $coupon_error = "Coupon {$cart['coupon_code']} usage limit reached.";
+                } elseif ($min > 0 && $subtotal < $min) {
                     $coupon_error = "Minimum order of ₹{$min} required for {$cart['coupon_code']}.";
                 } elseif ($coupon->get_discount_type() === 'percent') {
                     $discount_total = round($subtotal * ((float) $coupon->get_amount() / 100), 2);
@@ -607,13 +727,41 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
             }
         }
 
-        $rule = $wpdb->get_row("SELECT * FROM {$wpdb->prefix}ayuntra_shipping_rules WHERE is_active = 1 AND deleted_at IS NULL ORDER BY id ASC LIMIT 1", ARRAY_A);
+        // GST applied proportionally on post-discount taxable value (EC-07)
+        $tax_total = $subtotal > 0
+            ? round($raw_tax_total * (max(0.0, $subtotal - $discount_total) / $subtotal), 2)
+            : 0.0;
+
+        // Shipping rule matched by state_codes & order subtotal range (EC-08)
+        $rules = $wpdb->get_results(
+            "SELECT * FROM {$wpdb->prefix}ayuntra_shipping_rules WHERE is_active = 1 AND deleted_at IS NULL ORDER BY id ASC",
+            ARRAY_A
+        ) ?: [];
+        $norm_state = strtoupper(trim($state));
+        $rule = null;
+        foreach ($rules as $candidate) {
+            $codes_raw = strtoupper(trim((string) ($candidate['state_codes'] ?? '*')));
+            $codes = array_filter(array_map('trim', explode(',', $codes_raw)));
+            $state_ok = $codes_raw === '*' || in_array('*', $codes, true) || ($norm_state !== '' && in_array($norm_state, $codes, true));
+            $min_amt = (float) ($candidate['min_order_amount'] ?? 0);
+            $max_amt = $candidate['max_order_amount'] !== null ? (float) $candidate['max_order_amount'] : null;
+            $amt_ok = $subtotal >= $min_amt && ($max_amt === null || $subtotal <= $max_amt);
+            if ($state_ok && $amt_ok) {
+                $rule = $candidate;
+                break;
+            }
+        }
+        if (!$rule && !empty($rules)) {
+            $rule = $rules[0];
+        }
+
         $shipping_total = 0.0;
         $cod_fee = 0.0;
+        $cod_available = $rule ? ((int) $rule['cod_available'] === 1) : true;
         if ($rule && $subtotal > 0) {
             $threshold = $rule['free_shipping_threshold'] !== null ? (float) $rule['free_shipping_threshold'] : null;
             $shipping_total = ($threshold !== null && $subtotal >= $threshold) ? 0.0 : (float) $rule['flat_rate'];
-            if ($payment_method === 'cod' && (int) $rule['cod_available'] === 1) {
+            if ($payment_method === 'cod' && $cod_available) {
                 $cod_fee = (float) $rule['cod_fee'];
             }
         }
@@ -626,15 +774,17 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
             'coupon_code'    => $cart['coupon_code'],
             'coupon_error'   => $coupon_error,
             'subtotal'       => round($subtotal, 2),
+            'addons_total'   => round($addons_total_all, 2),
             'discount_total' => round($discount_total, 2),
             'tax_total'      => round($tax_total, 2),
             'shipping_total' => round($shipping_total, 2),
             'cod_fee'        => round($cod_fee, 2),
+            'cod_available'  => $cod_available,
             'grand_total'    => $grand_total,
         ];
     }
 
-    private function record_order_history(int $order_id, string $from, string $to, string $note): void {
+    private function record_order_history(int $order_id, string $from, string $to, string $note, bool $is_public = true): void {
         global $wpdb;
         $user = wp_get_current_user();
         $wpdb->insert("{$wpdb->prefix}ayuntra_order_status_history", [
@@ -642,18 +792,21 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
             'from_status' => $from,
             'to_status'   => $to,
             'note'        => $note,
+            'is_public'   => $is_public ? 1 : 0,
             'actor_id'    => $user->ID ?: null,
             'actor_name'  => $user->display_name ?: 'System',
             'created_at'  => current_time('mysql'),
         ]);
     }
 
-    private function serialize_order(WC_Order $order): array {
+    private function serialize_order(WC_Order $order, bool $public_only = false): array {
         global $wpdb;
-        $history = $wpdb->get_results(
-            $wpdb->prepare("SELECT * FROM {$wpdb->prefix}ayuntra_order_status_history WHERE order_id = %d ORDER BY id ASC", $order->get_id()),
-            ARRAY_A
-        );
+        $sql = "SELECT * FROM {$wpdb->prefix}ayuntra_order_status_history WHERE order_id = %d";
+        if ($public_only) {
+            $sql .= " AND is_public = 1";
+        }
+        $sql .= " ORDER BY id ASC";
+        $history = $wpdb->get_results($wpdb->prepare($sql, $order->get_id()), ARRAY_A);
         $items = [];
         foreach ($order->get_items() as $item) {
             $items[] = [
@@ -667,6 +820,11 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
             'order_number'    => $order->get_order_number(),
             'status'          => $order->get_status(),
             'payment_method'  => $order->get_payment_method(),
+            'subtotal'        => (float) $order->get_subtotal(),
+            'discount_total'  => (float) $order->get_meta('_ayuntra_discount_amount'),
+            'tax_total'       => (float) $order->get_meta('_ayuntra_tax_amount'),
+            'shipping_total'  => (float) $order->get_meta('_ayuntra_shipping_amount'),
+            'cod_fee'         => (float) $order->get_meta('_ayuntra_cod_fee'),
             'grand_total'     => (float) $order->get_total(),
             'tracking_number' => (string) $order->get_meta('_ayuntra_tracking_number'),
             'courier_name'    => (string) $order->get_meta('_ayuntra_courier_name'),

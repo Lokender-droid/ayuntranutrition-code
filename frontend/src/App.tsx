@@ -25,6 +25,7 @@ const FaqPage = lazy(() => import('./pages/ContentPages').then((m) => ({ default
 const BlogPage = lazy(() => import('./pages/ContentPages').then((m) => ({ default: m.BlogPage })));
 const BlogDetailPage = lazy(() => import('./pages/ContentPages').then((m) => ({ default: m.BlogDetailPage })));
 const PolicyPage = lazy(() => import('./pages/ContentPages').then((m) => ({ default: m.PolicyPage })));
+const NotFoundPage = lazy(() => import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
 
 // Lazy-loaded Admin CMS bundle
 const AdminLayout = lazy(() => import('./pages/admin/AdminLayout').then((m) => ({ default: m.AdminLayout })));
@@ -90,6 +91,7 @@ export const App: React.FC = () => (
                     <Route path="/shipping-policy" element={<PolicyPage slug="shipping-policy" />} />
                     <Route path="/refund-policy" element={<PolicyPage slug="refund-policy" />} />
                     <Route path="/cancellation-policy" element={<PolicyPage slug="cancellation-policy" />} />
+                    <Route path="*" element={<NotFoundPage />} />
                   </Route>
 
                   {/* Admin CMS */}
@@ -108,7 +110,7 @@ export const App: React.FC = () => (
                     <Route path="logs" element={<AdminLogsPage />} />
                   </Route>
 
-                  <Route path="*" element={<Navigate to="/" replace />} />
+                  <Route path="*" element={<Navigate to="/shop" replace />} />
                 </Routes>
               </Suspense>
             </BrowserRouter>

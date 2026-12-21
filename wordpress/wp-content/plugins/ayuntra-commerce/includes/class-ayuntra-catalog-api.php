@@ -22,6 +22,23 @@ final class Ayuntra_Catalog_API extends Ayuntra_REST_Controller {
             'callback'            => [$this, 'get_product'],
             'permission_callback' => '__return_true',
         ]);
+        register_rest_route($this->namespace, '/products/(?P<slug>[a-zA-Z0-9\-_]+)/reviews', [
+            [
+                'methods'             => WP_REST_Server::READABLE,
+                'callback'            => [$this, 'list_reviews'],
+                'permission_callback' => '__return_true',
+            ],
+            [
+                'methods'             => WP_REST_Server::CREATABLE,
+                'callback'            => [$this, 'create_review'],
+                'permission_callback' => '__return_true',
+            ],
+        ]);
+        register_rest_route($this->namespace, '/products/(?P<id>\d+)/notify-stock', [
+            'methods'             => WP_REST_Server::CREATABLE,
+            'callback'            => [$this, 'notify_stock'],
+            'permission_callback' => '__return_true',
+        ]);
         register_rest_route($this->namespace, '/categories', [
             'methods'             => WP_REST_Server::READABLE,
             'callback'            => [$this, 'list_categories'],
@@ -120,6 +137,18 @@ final class Ayuntra_Catalog_API extends Ayuntra_REST_Controller {
         if ($in_stock === 'true' || $in_stock === '1') {
             $args['stock_status'] = 'instock';
         }
+        $min_price = $request->get_param('min_price');
+        $max_price = $request->get_param('max_price');
+        $price_query = [];
+        if ($min_price !== null && $min_price !== '' && is_numeric($min_price)) {
+            $price_query[] = ['key' => '_price', 'value' => (float) $min_price, 'compare' => '>=', 'type' => 'NUMERIC'];
+        }
+        if ($max_price !== null && $max_price !== '' && is_numeric($max_price)) {
+            $price_query[] = ['key' => '_price', 'value' => (float) $max_price, 'compare' => '<=', 'type' => 'NUMERIC'];
+        }
+        if ($price_query !== []) {
+            $args['meta_query'] = $price_query;
+        }
 
         switch ($pg['sort']) {
             case 'price_asc':
@@ -169,7 +198,105 @@ final class Ayuntra_Catalog_API extends Ayuntra_REST_Controller {
             return $this->fail('product_not_found', 'Product not found.', 404);
         }
 
-        return $this->ok($this->serialize_product($product, true));
+        $data = $this->serialize_product($product, true);
+        $data['reviews'] = $this->get_product_reviews_array($product->get_id());
+        return $this->ok($data);
+    }
+
+    public function list_reviews(WP_REST_Request $request): WP_REST_Response {
+        $slug = sanitize_title((string) $request->get_param('slug'));
+        $post = get_page_by_path($slug, OBJECT, 'product');
+        if (!$post) {
+            return $this->fail('product_not_found', 'Product not found.', 404);
+        }
+        return $this->ok($this->get_product_reviews_array((int) $post->ID));
+    }
+
+    public function create_review(WP_REST_Request $request): WP_REST_Response {
+        $slug = sanitize_title((string) $request->get_param('slug'));
+        $post = get_page_by_path($slug, OBJECT, 'product');
+        if (!$post) {
+            return $this->fail('product_not_found', 'Product not found.', 404);
+        }
+        $body = (array) $request->get_json_params();
+        $rating = max(1, min(5, (int) ($body['rating'] ?? 5)));
+        $comment = sanitize_textarea_field((string) ($body['comment'] ?? ''));
+        $title = sanitize_text_field((string) ($body['title'] ?? ''));
+        $user = wp_get_current_user();
+        $author_name = sanitize_text_field((string) ($body['author_name'] ?? ($user && $user->ID ? $user->display_name : 'Verified Customer')));
+        $author_email = $user && $user->ID ? $user->user_email : sanitize_email((string) ($body['author_email'] ?? 'customer@ayuntra.local'));
+        if (mb_strlen($comment) < 5) {
+            return $this->fail('validation_error', 'Review comment must be at least 5 characters.', 422);
+        }
+
+        $verified = false;
+        if ($user && $user->ID && function_exists('wc_customer_bought_product')) {
+            $verified = wc_customer_bought_product($user->user_email, $user->ID, (int) $post->ID);
+        }
+
+        $comment_id = wp_insert_comment([
+            'comment_post_ID'      => (int) $post->ID,
+            'comment_author'       => $author_name,
+            'comment_author_email' => $author_email,
+            'comment_content'      => $comment,
+            'comment_type'         => 'review',
+            'comment_approved'     => 1,
+            'user_id'              => $user ? (int) $user->ID : 0,
+        ]);
+        if (!$comment_id || is_wp_error($comment_id)) {
+            return $this->fail('review_failed', 'Could not save review.', 500);
+        }
+        update_comment_meta((int) $comment_id, 'rating', $rating);
+        update_comment_meta((int) $comment_id, '_ayuntra_review_title', $title);
+        update_comment_meta((int) $comment_id, 'verified', $verified ? 1 : 0);
+
+        if (class_exists('WC_Comments')) {
+            WC_Comments::clear_transients((int) $post->ID);
+        }
+
+        return $this->ok($this->get_product_reviews_array((int) $post->ID), [], 201);
+    }
+
+    public function notify_stock(WP_REST_Request $request): WP_REST_Response {
+        global $wpdb;
+        $product_id = (int) $request->get_param('id');
+        $body = (array) $request->get_json_params();
+        $email = sanitize_email((string) ($body['email'] ?? ''));
+        $variant_id = sanitize_text_field((string) ($body['variant_id'] ?? ''));
+        if (!is_email($email)) {
+            return $this->fail('validation_error', 'Valid email address is required.', 422);
+        }
+        $table = $wpdb->prefix . 'ayuntra_stock_alerts';
+        $wpdb->replace($table, [
+            'product_id' => $product_id,
+            'variant_id' => $variant_id,
+            'email'      => $email,
+            'created_at' => current_time('mysql'),
+        ]);
+        return $this->ok(['subscribed' => true, 'email' => $email], [], 201);
+    }
+
+    private function get_product_reviews_array(int $product_id): array {
+        $comments = get_comments([
+            'post_id' => $product_id,
+            'status'  => 'approve',
+            'type'    => 'review',
+            'orderby' => 'comment_date_gmt',
+            'order'   => 'DESC',
+        ]);
+        $out = [];
+        foreach ($comments as $c) {
+            $out[] = [
+                'id'                => (int) $c->comment_ID,
+                'author_name'       => $c->comment_author,
+                'rating'            => (int) (get_comment_meta((int) $c->comment_ID, 'rating', true) ?: 5),
+                'title'             => (string) get_comment_meta((int) $c->comment_ID, '_ayuntra_review_title', true),
+                'comment'           => $c->comment_content,
+                'verified_purchase' => (bool) get_comment_meta((int) $c->comment_ID, 'verified', true),
+                'created_at'        => $c->comment_date_gmt ?: $c->comment_date,
+            ];
+        }
+        return $out;
     }
 
     public function list_categories(WP_REST_Request $request): WP_REST_Response {
@@ -189,15 +316,21 @@ final class Ayuntra_Catalog_API extends Ayuntra_REST_Controller {
                 continue;
             }
             $thumb_id = (int) get_term_meta($term->term_id, 'thumbnail_id', true);
+            $custom_img = (string) get_term_meta($term->term_id, '_ayuntra_cat_image_url', true);
+            $show_meta = get_term_meta($term->term_id, '_ayuntra_show_in_menu', true);
             $items[] = [
-                'id'          => (int) $term->term_id,
-                'name'        => $term->name,
-                'slug'        => $term->slug,
-                'description' => $term->description,
-                'count'       => (int) $term->count,
-                'image_url'   => $thumb_id ? wp_get_attachment_image_url($thumb_id, 'large') : '',
+                'id'           => (int) $term->term_id,
+                'name'         => $term->name,
+                'slug'         => $term->slug,
+                'description'  => $term->description,
+                'count'        => (int) $term->count,
+                'image_url'    => $custom_img !== '' ? $custom_img : ($thumb_id ? (string) wp_get_attachment_image_url($thumb_id, 'large') : ''),
+                'icon'         => (string) (get_term_meta($term->term_id, '_ayuntra_cat_icon', true) ?: 'Leaf'),
+                'show_in_menu' => $show_meta === '' ? true : ($show_meta === '1'),
+                'sort_order'   => (int) (get_term_meta($term->term_id, 'order', true) ?: 0),
             ];
         }
+        usort($items, fn(array $a, array $b) => $a['sort_order'] <=> $b['sort_order']);
 
         return $this->ok($items);
     }
@@ -319,6 +452,7 @@ final class Ayuntra_Catalog_API extends Ayuntra_REST_Controller {
         if (is_wp_error($res)) {
             return $this->fail('category_create_failed', $res->get_error_message(), 400);
         }
+        $this->save_category_meta((int) $res['term_id'], $body);
         Ayuntra_Security::log_activity('create', 'category', (string) $res['term_id'], "Created category {$name}");
         return $this->ok(['id' => (int) $res['term_id'], 'name' => $name], [], 201);
     }
@@ -333,8 +467,24 @@ final class Ayuntra_Catalog_API extends Ayuntra_REST_Controller {
         if (is_wp_error($res)) {
             return $this->fail('category_update_failed', $res->get_error_message(), 400);
         }
+        $this->save_category_meta($id, $body);
         Ayuntra_Security::log_activity('update', 'category', (string) $id, "Updated category #{$id}");
         return $this->ok(['id' => $id, 'updated' => true]);
+    }
+
+    private function save_category_meta(int $term_id, array $body): void {
+        if (array_key_exists('image_url', $body)) {
+            update_term_meta($term_id, '_ayuntra_cat_image_url', esc_url_raw((string) $body['image_url']));
+        }
+        if (array_key_exists('icon', $body)) {
+            update_term_meta($term_id, '_ayuntra_cat_icon', sanitize_text_field((string) $body['icon']));
+        }
+        if (array_key_exists('show_in_menu', $body)) {
+            update_term_meta($term_id, '_ayuntra_show_in_menu', !empty($body['show_in_menu']) ? '1' : '0');
+        }
+        if (array_key_exists('sort_order', $body)) {
+            update_term_meta($term_id, 'order', (int) $body['sort_order']);
+        }
     }
 
     public function admin_delete_category(WP_REST_Request $request): WP_REST_Response {

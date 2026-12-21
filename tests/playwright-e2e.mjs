@@ -123,6 +123,7 @@ async function run() {
     '/faqs',
     '/blog',
     '/privacy-policy',
+    '/route-that-does-not-exist',
   ];
   for (const r of publicRoutes) {
     await page.goto(`${BASE_URL}${r}`, { waitUntil: 'networkidle' });
@@ -130,7 +131,16 @@ async function run() {
       await checkLayoutHealth(page, r, w);
     }
   }
-  console.log(`   ✓ All ${publicRoutes.length} public routes passed responsive matrix.`);
+  console.log('   ✓ All ' + publicRoutes.length + ' public routes passed responsive matrix.');
+
+  // EC-01: Category filter pills must navigate away from /category/:slug when clicking "All"
+  await page.goto(`${BASE_URL}/category/adaptogens-stress`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: /^All$/i }).click();
+  await page.waitForURL('**/shop');
+
+  // EC-24: Dedicated 404 NotFoundPage check
+  await page.goto(`${BASE_URL}/this-page-does-not-exist`, { waitUntil: 'networkidle' });
+  await page.getByText(/404 — Route Not Found/i).waitFor({ state: 'visible' });
 
   console.log('3. Testing Search -> Product Detail -> Cart Drawer -> Coupon -> Razorpay Checkout...');
   await page.setViewportSize({ width: 1280, height: 850 });
@@ -140,7 +150,12 @@ async function run() {
   await searchDialog.getByPlaceholder(/Search Ashwagandha/i).fill('Shilajit');
   await searchDialog.getByRole('link', { name: /Pure Himalayan Shilajit Resin Gold/i }).first().click();
   await page.waitForURL('**/product/himalayan-shilajit-resin-gold');
-  await page.getByRole('button', { name: /Add to Bag/i }).click();
+  // EC-03 & EC-04: Verify Customer Reviews section + Sticky mobile Add-to-Bag bar
+  await page.getByText(/Customer Reviews/i).waitFor({ state: 'visible' });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await checkLayoutHealth(page, '/product/himalayan-shilajit-resin-gold', 375);
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await page.getByRole('button', { name: /Add to Bag/i }).first().click();
 
   // Cart drawer opens
   await page.getByRole('heading', { name: /Your Ritual Bag/i }).waitFor({ state: 'visible' });
@@ -217,8 +232,16 @@ async function run() {
   await page.getByRole('button', { name: /Publish Changes/i }).click();
   await page.getByText(/Published live to Homepage/i).waitFor({ state: 'visible' });
   await checkLayoutHealth(page, '/admin/homepage-builder', 375);
+  await page.goto(`${BASE_URL}/admin/orders`, { waitUntil: 'networkidle' });
   await checkLayoutHealth(page, '/admin/orders', 375);
-  console.log('   ✓ Admin CRUD, Homepage Builder Preview/Publish & Responsive checks passed.');
+  await page.getByPlaceholder(/Search order #/i).waitFor({ state: 'visible' });
+
+  // EC-19: Coupon Edit Modal check
+  await page.goto(`${BASE_URL}/admin/coupons`, { waitUntil: 'networkidle' });
+  await page.getByLabel('Edit coupon AYUNTRA10').click();
+  await page.getByText(/Edit Coupon AYUNTRA10/i).waitFor({ state: 'visible' });
+  await page.getByLabel('Close modal').click();
+  console.log('   ✓ Admin CRUD, Coupon Edit, Homepage Builder Preview/Publish & Responsive checks passed.');
 
   await browser.close();
 

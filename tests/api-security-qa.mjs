@@ -124,6 +124,8 @@ async function run() {
   });
   assert.equal(couponRes.status, 200);
   assert.equal(couponRes.json.data.discount_total, 159.8);
+  // EC-07: GST must be calculated on post-discount taxable value (1598 - 159.8 = 1438.2)
+  assert.ok(couponRes.json.data.tax_total < 280, `Expected GST calculated after discount (<280), got ${couponRes.json.data.tax_total}`);
 
   const createOrd = await req('/checkout/create-order', {
     method: 'POST',
@@ -192,6 +194,79 @@ async function run() {
     body: hookPayload,
   });
   assert.equal(goodHook.status, 200);
+
+  console.log('7. Checking Reviews, Stock Alert, State Shipping, Password Reset & Public Tracking Notes...');
+  const custToken = await login('customer@ayuntranutrition.com');
+  const postRev = await req('/products/ksm-66-ashwagandha-gold/reviews', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${custToken}` },
+    body: JSON.stringify({ rating: 5, title: 'QA Verified', comment: 'Noticeable calm and sleep quality within 2 weeks.' }),
+  });
+  assert.equal(postRev.status, 201);
+
+  const notifyRes = await req('/products/1/notify-stock', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'restock-qa@example.com', variant_id: 101 }),
+  });
+  assert.equal(notifyRes.status, 201);
+
+  // State shipping rule + COD availability check (EC-08 / EC-19)
+  const zoneRule = await req('/admin/shipping-rules', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${superToken}` },
+    body: JSON.stringify({
+      name: 'Ladakh Air Express',
+      state_codes: 'LA',
+      flat_rate: 199,
+      free_shipping_threshold: 2500,
+      cod_available: false,
+      cod_fee: 0,
+    }),
+  });
+  assert.equal(zoneRule.status, 201);
+  const quoteCart = 'qa_quote_' + Date.now();
+  await req('/cart/items', {
+    method: 'POST',
+    headers: { 'X-Ayuntra-Cart-Token': quoteCart },
+    body: JSON.stringify({ product_id: 1, variant_id: 101, quantity: 1 }),
+  });
+  const laQuote = await req('/checkout/quote', {
+    method: 'POST',
+    headers: { 'X-Ayuntra-Cart-Token': quoteCart },
+    body: JSON.stringify({ state: 'LA', payment_method: 'cod' }),
+  });
+  assert.equal(laQuote.status, 200);
+  assert.equal(laQuote.json.data.cod_available, false);
+  await req(`/admin/shipping-rules/${zoneRule.json.data.id}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${superToken}` },
+  });
+
+  // Internal order note visibility check (EC-14)
+  await req(`/admin/orders/${createOrd.json.data.order_id}/status`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${superToken}` },
+    body: JSON.stringify({ status: 'processing', note: 'INTERNAL_SECRET_QA_NOTE', is_public: false }),
+  });
+  const tracked = await req('/orders/track', {
+    method: 'POST',
+    body: JSON.stringify({ order_number: `#${createOrd.json.data.order_number}`, contact: '9845012345' }),
+  });
+  assert.equal(tracked.status, 200);
+  assert.ok(!tracked.json.data.history.some((h) => h.note === 'INTERNAL_SECRET_QA_NOTE'), 'Private note leaked to public tracking');
+
+  // Forgot & Reset Password flow (EC-13) - reset customer back to Ayuntra@2026
+  const forgotRes = await req('/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'customer@ayuntranutrition.com' }),
+  });
+  assert.equal(forgotRes.status, 200);
+  assert.ok(forgotRes.json.data.dev_reset_token);
+  const resetRes = await req('/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({ token: forgotRes.json.data.dev_reset_token, new_password: 'Ayuntra@2026' }),
+  });
+  assert.equal(resetRes.status, 200);
 
   console.log('ALL FUNCTIONAL & SECURITY QA CHECKS PASSED!');
 }
