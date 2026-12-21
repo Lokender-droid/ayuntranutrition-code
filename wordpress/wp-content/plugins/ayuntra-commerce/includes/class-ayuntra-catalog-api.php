@@ -539,20 +539,27 @@ final class Ayuntra_Catalog_API extends Ayuntra_REST_Controller {
     }
 
     public function admin_delete_category(WP_REST_Request $request): WP_REST_Response {
+        global $wpdb;
         $id = (int) $request->get_param('id');
         $term = get_term($id, 'product_cat');
         if (!$term || is_wp_error($term)) {
             return $this->fail('category_not_found', 'Category not found.', 404);
         }
-        if ((int) $term->count > 0 && !$request->get_param('force')) {
+        $force = $request->get_param('force') === 'true' || $request->get_param('force') === '1' || $request->get_param('force') === true;
+        if ((int) $term->count > 0 && !$force) {
             return $this->fail(
                 'dependency_conflict',
-                "Cannot delete category with {$term->count} assigned products. Reassign products first.",
+                "Cannot delete category with {$term->count} assigned products. Confirm to force delete and unassign.",
                 409
             );
         }
+        $wpdb->query($wpdb->prepare(
+            "DELETE FROM {$wpdb->prefix}ayuntra_cms_items WHERE item_type = 'nav_item' AND (body = %s OR body = %s)",
+            "/category/{$term->slug}",
+            "/category/{$term->slug}/"
+        ));
         wp_delete_term($id, 'product_cat');
-        Ayuntra_Security::log_activity('hard_delete', 'category', (string) $id, "Deleted category #{$id}");
+        Ayuntra_Security::log_activity('hard_delete', 'category', (string) $id, "Deleted category #{$id} ({$term->slug})");
         return $this->ok(['id' => $id, 'deleted' => true]);
     }
 

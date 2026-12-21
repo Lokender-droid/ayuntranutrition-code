@@ -1317,11 +1317,26 @@ const server = http.createServer(async (req, res) => {
       const user = requireCap(req, res, 'ayuntra_manage_categories');
       if (!user) return;
       const id = Number(catIdMatch[1]);
-      const prods = db.prepare('SELECT category_ids_json FROM products WHERE deleted_at IS NULL').all();
-      const used = prods.some((p) => JSON.parse(p.category_ids_json || '[]').includes(id));
-      if (used) return fail(res, 'dependency_conflict', 'Category has active products assigned. Reassign products first.', 409);
+      const cat = db.prepare('SELECT * FROM categories WHERE id = ?').get(id);
+      if (!cat) return fail(res, 'not_found', 'Category not found.', 404);
+      const force = url.searchParams.get('force') === 'true' || url.searchParams.get('force') === '1';
+      const prods = db.prepare('SELECT id, category_ids_json FROM products WHERE deleted_at IS NULL').all();
+      const usingProds = prods.filter((p) => JSON.parse(p.category_ids_json || '[]').includes(id));
+      if (usingProds.length > 0 && !force) {
+        return fail('dependency_conflict', 'Category has active products assigned. Confirm to force delete and unassign.', 409);
+      }
+      if (force) {
+        for (const p of prods) {
+          const nextIds = JSON.parse(p.category_ids_json || '[]').filter((cid) => Number(cid) !== id);
+          db.prepare('UPDATE products SET category_ids_json = ? WHERE id = ?').run(JSON.stringify(nextIds), p.id);
+        }
+      }
+      db.prepare("DELETE FROM cms_items WHERE item_type = 'nav_item' AND (body = ? OR body = ?)").run(
+        `/category/${cat.slug}`,
+        `/category/${cat.slug}/`,
+      );
       db.prepare('DELETE FROM categories WHERE id = ?').run(id);
-      logActivity(user, 'hard_delete', 'category', id, `Deleted category #${id}`, ip);
+      logActivity(user, 'hard_delete', 'category', id, `Deleted category #${id} (${cat.slug})${force ? ' [forced]' : ''}`, ip);
       return ok(res, { id, deleted: true });
     }
 

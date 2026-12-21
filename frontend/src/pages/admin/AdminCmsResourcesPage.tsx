@@ -24,6 +24,8 @@ export const AdminCategoriesPage: React.FC = () => {
   const refresh = async () => {
     await qc.invalidateQueries({ queryKey: ['admin-categories'] });
     await qc.invalidateQueries({ queryKey: ['categories'] });
+    await qc.invalidateQueries({ queryKey: ['bootstrap'] });
+    await qc.invalidateQueries({ queryKey: ['admin-products'] });
   };
 
   const uploadCategoryImage = async (file: File, onUrl: (url: string) => void) => {
@@ -88,9 +90,23 @@ export const AdminCategoriesPage: React.FC = () => {
     try {
       await apiRequest(`/admin/categories/${id}`, { method: 'DELETE' });
       await refresh();
-      pushToast('Category removed');
+      pushToast('Category deleted from store & menus');
     } catch (err: unknown) {
-      pushToast(err instanceof Error ? err.message : 'Cannot delete category', 'error');
+      const msg = err instanceof Error ? err.message : 'Cannot delete category';
+      if (msg.toLowerCase().includes('assigned') || msg.toLowerCase().includes('reassign') || msg.toLowerCase().includes('force')) {
+        if (window.confirm('This category has products assigned to it. Delete it anyway and remove it from products & menus?')) {
+          try {
+            await apiRequest(`/admin/categories/${id}?force=true`, { method: 'DELETE' });
+            await refresh();
+            pushToast('Category deleted and removed from products & menus');
+            return;
+          } catch (forceErr: unknown) {
+            pushToast(forceErr instanceof Error ? forceErr.message : 'Force delete failed', 'error');
+            return;
+          }
+        }
+      }
+      pushToast(msg, 'error');
     }
   };
 

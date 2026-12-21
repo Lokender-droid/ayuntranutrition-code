@@ -107,3 +107,68 @@ export function parseShortDescriptionList(raw?: string | null): string[] {
     .map((line) => line.replace(/^[\s✓✔•\-*]+/, '').trim())
     .filter(Boolean);
 }
+
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function linkifyUrls(text: string): string {
+  return text.replace(/(https?:\/\/[^\s<]+)/g, (u) => {
+    const clean = u.replace(/[.,;!?]+$/, '');
+    const trailing = u.slice(clean.length);
+    return `<a href="${clean}" target="_blank" rel="noopener noreferrer">${clean}</a>${trailing}`;
+  });
+}
+
+/** Organizes plain or semi-structured product descriptions into crisp HTML (headings, lists, paragraphs, and links). */
+export function organizeDescriptionHtml(raw?: string | null): string {
+  if (!raw || !raw.trim()) return '';
+  const trimmed = raw.trim();
+  if (/<(h[1-6]|p|ul|ol|div|br)\b/i.test(trimmed)) {
+    return trimmed;
+  }
+
+  const lines = trimmed.split(/\r?\n/);
+  const blocks: string[] = [];
+  let listItems: string[] = [];
+
+  const flushList = () => {
+    if (listItems.length > 0) {
+      blocks.push(`<ul>${listItems.map((li) => `<li>${li}</li>`).join('')}</ul>`);
+      listItems = [];
+    }
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      flushList();
+      continue;
+    }
+    if (/^###\s+/.test(line)) {
+      flushList();
+      blocks.push(`<h3>${linkifyUrls(escapeHtml(line.replace(/^###\s+/, '')))}</h3>`);
+    } else if (/^##\s+/.test(line)) {
+      flushList();
+      blocks.push(`<h2>${linkifyUrls(escapeHtml(line.replace(/^##\s+/, '')))}</h2>`);
+    } else if (/^(?:[-*•✓✔]|\d+\.)\s+/.test(line)) {
+      const content = line.replace(/^(?:[-*•✓✔]|\d+\.)\s+/, '').trim();
+      listItems.push(linkifyUrls(escapeHtml(content)));
+    } else if (
+      line.length <= 68 &&
+      !/[.!?]$/.test(line) &&
+      (/^[A-Z0-9][A-Za-z0-9\s,&–—-]+:?$/.test(line) || line.endsWith(':'))
+    ) {
+      flushList();
+      blocks.push(`<h3><strong>${escapeHtml(line.replace(/:$/, ''))}</strong></h3>`);
+    } else {
+      flushList();
+      let formatted = linkifyUrls(escapeHtml(line));
+      formatted = formatted.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+      formatted = formatted.replace(/\*(.+?)\*/g, '<em>$1</em>');
+      blocks.push(`<p>${formatted}</p>`);
+    }
+  }
+  flushList();
+  return blocks.join('\n');
+}

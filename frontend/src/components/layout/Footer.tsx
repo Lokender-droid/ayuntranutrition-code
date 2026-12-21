@@ -3,13 +3,15 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, Mail, Phone, ShieldCheck } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
 import { useToast } from '../../context/ToastContext';
-import { useBootstrap } from '../../hooks/useBootstrap';
+import { useBootstrap, useCategories } from '../../hooks/useBootstrap';
 
 export const Footer: React.FC = () => {
   const [email, setEmail] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const { pushToast } = useToast();
   const { data: bootstrap } = useBootstrap();
+  const { data: categories = [] } = useCategories();
+  const menuCategories = categories.filter((c) => c.show_in_menu !== false && c.show_in_menu !== 0);
 
   const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -72,11 +74,13 @@ export const Footer: React.FC = () => {
             <h3 className="text-xs font-bold uppercase tracking-widest text-[#E5BA68]">Formulations</h3>
             <ul className="space-y-2 text-sm text-[#BFD4CB]">
               <li><Link to="/shop" className="hover:text-white">All Products</Link></li>
-              <li><Link to="/category/adaptogens-stress" className="hover:text-white">Adaptogens</Link></li>
-              <li><Link to="/category/strength-vitality" className="hover:text-white">Shilajit & Strength</Link></li>
-              <li><Link to="/category/plant-proteins" className="hover:text-white">Plant Proteins</Link></li>
-              <li><Link to="/category/hydration-electrolytes" className="hover:text-white">Hydration</Link></li>
-              <li><Link to="/category/daily-stacks" className="hover:text-white">Daily Stacks</Link></li>
+              {menuCategories.map((cat) => (
+                <li key={cat.id}>
+                  <Link to={`/category/${cat.slug}`} className="hover:text-white">
+                    {cat.name}
+                  </Link>
+                </li>
+              ))}
             </ul>
           </div>
 

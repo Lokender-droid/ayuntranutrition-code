@@ -15,7 +15,7 @@ import {
   Star,
   Truck,
 } from 'lucide-react';
-import { apiRequest, formatINR, parseShortDescriptionList } from '../lib/api';
+import { apiRequest, formatINR, organizeDescriptionHtml, parseShortDescriptionList } from '../lib/api';
 import { DynamicIcon } from '../lib/icons';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
@@ -483,20 +483,17 @@ export const ProductDetailPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Full Product Description */}
+      {/* Full Product Description (Auto-organized headings, bold, italic, links & lists) */}
       {product.description && product.description.trim() !== '' && (
-        <section className="mt-12 rounded-3xl border border-[#E2D8C4] bg-white p-6 sm:p-8 space-y-3">
+        <section className="mt-12 rounded-3xl border border-[#E2D8C4] bg-white p-6 sm:p-8 space-y-4">
           <span className="text-xs font-bold uppercase tracking-widest text-[#9F5B2A]">Full Product Description</span>
           <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D]">
             About {product.name}
           </h2>
-          {/<[a-z][\s\S]*>/i.test(product.description) ? (
-            <div className="prose prose-sm sm:prose-base max-w-none text-[#4D5E57] leading-relaxed" dangerouslySetInnerHTML={{ __html: product.description }} />
-          ) : (
-            <div className="space-y-3 text-sm sm:text-base text-[#4D5E57] leading-relaxed whitespace-pre-line">
-              {product.description}
-            </div>
-          )}
+          <div
+            className="prose prose-sm sm:prose-base max-w-none text-[#4D5E57] leading-relaxed space-y-3 [&_h2]:font-display [&_h2]:text-2xl [&_h2]:font-bold [&_h2]:text-[#0F241D] [&_h2]:pt-2 [&_h3]:font-display [&_h3]:text-lg [&_h3]:font-bold [&_h3]:text-[#0F241D] [&_h3]:pt-1 [&_strong]:font-bold [&_strong]:text-[#0F241D] [&_em]:italic [&_a]:text-[#9F5B2A] [&_a]:font-semibold [&_a]:underline [&_a]:hover:text-[#0F241D] [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-1.5"
+            dangerouslySetInnerHTML={{ __html: organizeDescriptionHtml(product.description) }}
+          />
         </section>
       )}
 

@@ -1,7 +1,27 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Edit2, Image as ImageIcon, Plus, RotateCcw, Search, Star, Trash2, Upload, X } from 'lucide-react';
-import { apiRequest, formatINR } from '../../lib/api';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bold,
+  Edit2,
+  Eye,
+  Heading2,
+  Heading3,
+  Image as ImageIcon,
+  Italic,
+  Link as LinkIcon,
+  List,
+  Plus,
+  RotateCcw,
+  Search,
+  Sparkles,
+  Star,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { apiRequest, formatINR, organizeDescriptionHtml } from '../../lib/api';
 import { ICON_OPTIONS } from '../../lib/icons';
 import { useCategories } from '../../hooks/useBootstrap';
 import { useToast } from '../../context/ToastContext';
@@ -30,6 +50,73 @@ export const AdminProductsPage: React.FC = () => {
   const [uploadingImage, setUploadingImage] = useState(false);
   const [newAdminReview, setNewAdminReview] = useState({ author_name: '', rating: 5, title: '', comment: '' });
   const [savingReview, setSavingReview] = useState(false);
+  const descRef = useRef<HTMLTextAreaElement | null>(null);
+  const [linkBarOpen, setLinkBarOpen] = useState(false);
+  const [linkUrl, setLinkUrl] = useState('https://');
+  const [linkLabel, setLinkLabel] = useState('');
+  const [linkRange, setLinkRange] = useState<{ start: number; end: number }>({ start: 0, end: 0 });
+  const [previewDesc, setPreviewDesc] = useState(false);
+
+  const wrapDescSelection = (before: string, after: string, placeholder = 'Text') => {
+    const el = descRef.current;
+    const current = editing?.description || '';
+    if (!el) {
+      setEditing((prev) => (prev ? { ...prev, description: `${current}${before}${placeholder}${after}` } : prev));
+      return;
+    }
+    const start = el.selectionStart ?? current.length;
+    const end = el.selectionEnd ?? current.length;
+    const selected = current.slice(start, end) || placeholder;
+    const next = `${current.slice(0, start)}${before}${selected}${after}${current.slice(end)}`;
+    setEditing((prev) => (prev ? { ...prev, description: next } : prev));
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + before.length, start + before.length + selected.length);
+    });
+  };
+
+  const formatDescList = () => {
+    const el = descRef.current;
+    const current = editing?.description || '';
+    const start = el?.selectionStart ?? 0;
+    const end = el?.selectionEnd ?? current.length;
+    const picked = (start !== end ? current.slice(start, end) : current).trim();
+    const lines = picked
+      ? picked.split(/\r?\n/).map((l) => l.replace(/^[-*•✓✔]\s*/, '').trim()).filter(Boolean)
+      : ['Benefit point 1', 'Benefit point 2'];
+    const htmlList = `<ul>\n${lines.map((l) => `  <li>${l}</li>`).join('\n')}\n</ul>`;
+    const next = start !== end ? `${current.slice(0, start)}${htmlList}${current.slice(end)}` : htmlList;
+    setEditing((prev) => (prev ? { ...prev, description: next } : prev));
+  };
+
+  const openLinkTool = () => {
+    const el = descRef.current;
+    const current = editing?.description || '';
+    const start = el?.selectionStart ?? current.length;
+    const end = el?.selectionEnd ?? current.length;
+    const selected = current.slice(start, end);
+    setLinkRange({ start, end });
+    setLinkLabel(selected || '');
+    setLinkUrl('https://');
+    setLinkBarOpen(true);
+  };
+
+  const applyLinkInsert = () => {
+    const current = editing?.description || '';
+    const cleanUrl = linkUrl.trim() || '#';
+    const label = linkLabel.trim() || cleanUrl;
+    const anchor = `<a href="${cleanUrl}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+    const next = `${current.slice(0, linkRange.start)}${anchor}${current.slice(linkRange.end)}`;
+    setEditing((prev) => (prev ? { ...prev, description: next } : prev));
+    setLinkBarOpen(false);
+  };
+
+  const autoOrganizeDesc = () => {
+    if (!editing) return;
+    const organized = organizeDescriptionHtml(editing.description || '');
+    setEditing({ ...editing, description: organized });
+    pushToast('Description organized cleanly into headings, paragraphs, lists & links');
+  };
 
   const { data: products = [] } = useQuery({
     queryKey: ['admin-products', showTrash],
@@ -576,15 +663,116 @@ export const AdminProductsPage: React.FC = () => {
                   className="w-full rounded-xl border border-[#D4CBB8] p-3 text-sm"
                 />
               </div>
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold mb-1">Full Product Description</label>
-                <textarea
-                  rows={4}
-                  value={editing.description || ''}
-                  onChange={(e) => setEditing({ ...editing, description: e.target.value })}
-                  placeholder="Write detailed overview, sourcing, clinical purity, and how the product works..."
-                  className="w-full rounded-xl border border-[#D4CBB8] p-3 text-sm"
-                />
+              <div className="sm:col-span-2 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold text-[#111D18]">
+                    Full Product Description (Rich Text &amp; Auto-Organize)
+                  </label>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => wrapDescSelection('<h2>', '</h2>', 'Section Heading')}
+                      title="Heading 2"
+                      className="min-h-[30px] inline-flex items-center gap-1 rounded-lg border border-[#D4CBB8] bg-white px-2 text-xs font-bold text-[#0F241D] hover:bg-[#EFE7D8] cursor-pointer"
+                    >
+                      <Heading2 className="h-3.5 w-3.5" /> H2
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => wrapDescSelection('<h3>', '</h3>', 'Subheading')}
+                      title="Heading 3"
+                      className="min-h-[30px] inline-flex items-center gap-1 rounded-lg border border-[#D4CBB8] bg-white px-2 text-xs font-bold text-[#0F241D] hover:bg-[#EFE7D8] cursor-pointer"
+                    >
+                      <Heading3 className="h-3.5 w-3.5" /> H3
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => wrapDescSelection('<strong>', '</strong>', 'Bold text')}
+                      title="Bold"
+                      className="min-h-[30px] inline-flex items-center justify-center rounded-lg border border-[#D4CBB8] bg-white px-2 text-xs font-bold text-[#0F241D] hover:bg-[#EFE7D8] cursor-pointer"
+                    >
+                      <Bold className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => wrapDescSelection('<em>', '</em>', 'Italic text')}
+                      title="Italic"
+                      className="min-h-[30px] inline-flex items-center justify-center rounded-lg border border-[#D4CBB8] bg-white px-2 text-xs font-bold text-[#0F241D] hover:bg-[#EFE7D8] cursor-pointer"
+                    >
+                      <Italic className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={formatDescList}
+                      title="Bullet List"
+                      className="min-h-[30px] inline-flex items-center gap-1 rounded-lg border border-[#D4CBB8] bg-white px-2 text-xs font-semibold text-[#0F241D] hover:bg-[#EFE7D8] cursor-pointer"
+                    >
+                      <List className="h-3.5 w-3.5" /> List
+                    </button>
+                    <button
+                      type="button"
+                      onClick={openLinkTool}
+                      title="Convert selected text into URL link"
+                      className="min-h-[30px] inline-flex items-center gap-1 rounded-lg border border-[#D4CBB8] bg-white px-2 text-xs font-semibold text-[#9F5B2A] hover:bg-[#EFE7D8] cursor-pointer"
+                    >
+                      <LinkIcon className="h-3.5 w-3.5" /> URL Link
+                    </button>
+                    <button
+                      type="button"
+                      onClick={autoOrganizeDesc}
+                      title="Automatically structure raw text into organized headings, paragraphs, bullets & links"
+                      className="min-h-[30px] inline-flex items-center gap-1 rounded-lg bg-[#0F241D] px-2.5 text-xs font-bold text-[#E5BA68] hover:bg-[#18352B] cursor-pointer"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" /> Auto-Organize
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewDesc((v) => !v)}
+                      className="min-h-[30px] inline-flex items-center gap-1 rounded-lg border border-[#D4CBB8] bg-[#FBF9F5] px-2 text-xs font-semibold text-[#0F241D] cursor-pointer"
+                    >
+                      <Eye className="h-3.5 w-3.5" /> {previewDesc ? 'Edit' : 'Preview'}
+                    </button>
+                  </div>
+                </div>
+
+                {linkBarOpen && (
+                  <div className="rounded-xl border border-[#D4CBB8] bg-[#FBF9F5] p-2.5 flex flex-wrap items-center gap-2">
+                    <input
+                      value={linkLabel}
+                      onChange={(e) => setLinkLabel(e.target.value)}
+                      placeholder="Link Text (e.g. Lab Certificate)"
+                      className="flex-1 min-w-[140px] min-h-[34px] rounded-lg border border-[#D4CBB8] bg-white px-2.5 text-xs"
+                    />
+                    <input
+                      value={linkUrl}
+                      onChange={(e) => setLinkUrl(e.target.value)}
+                      placeholder="https://example.com"
+                      className="flex-1 min-w-[180px] min-h-[34px] rounded-lg border border-[#D4CBB8] bg-white px-2.5 text-xs"
+                    />
+                    <button type="button" onClick={applyLinkInsert} className="min-h-[34px] rounded-full bg-[#0F241D] px-3.5 text-xs font-bold text-white cursor-pointer">
+                      Insert Link
+                    </button>
+                    <button type="button" onClick={() => setLinkBarOpen(false)} className="min-h-[34px] px-2 text-xs font-semibold text-[#4D5E57] cursor-pointer">
+                      Cancel
+                    </button>
+                  </div>
+                )}
+
+                {previewDesc ? (
+                  <div
+                    className="rounded-xl border border-[#E2D8C4] bg-[#FBF9F5] p-4 text-sm text-[#4D5E57] space-y-2.5 leading-relaxed [&_h2]:font-display [&_h2]:text-xl [&_h2]:font-bold [&_h2]:text-[#0F241D] [&_h3]:font-display [&_h3]:text-base [&_h3]:font-bold [&_h3]:text-[#0F241D] [&_strong]:text-[#0F241D] [&_a]:text-[#9F5B2A] [&_a]:underline [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-1"
+                    dangerouslySetInnerHTML={{ __html: organizeDescriptionHtml(editing.description || '') }}
+                  />
+                ) : (
+                  <textarea
+                    ref={descRef}
+                    rows={5}
+                    value={editing.description || ''}
+                    onChange={(e) => setEditing({ ...editing, description: e.target.value })}
+                    placeholder="Paste any raw content or use the toolbar (H2, H3, Bold, Italic, URL Link) and click Auto-Organize..."
+                    className="w-full rounded-xl border border-[#D4CBB8] p-3 text-sm font-sans"
+                  />
+                )}
               </div>
               <div className="sm:col-span-2">
                 <label className="block text-xs font-semibold mb-1">SEO Title</label>

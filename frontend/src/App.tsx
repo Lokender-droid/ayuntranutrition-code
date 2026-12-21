@@ -19,7 +19,7 @@ const RegisterPage = lazy(() => import('./pages/AuthPages').then((m) => ({ defau
 const AccountDashboardPage = lazy(() => import('./pages/AccountDashboardPage').then((m) => ({ default: m.AccountDashboardPage })));
 const WishlistPage = lazy(() => import('./pages/WishlistPage').then((m) => ({ default: m.WishlistPage })));
 const OrderTrackingPage = lazy(() => import('./pages/OrderTrackingPage').then((m) => ({ default: m.OrderTrackingPage })));
-const AboutPage = lazy(() => import('./pages/ContentPages').then((m) => ({ default: m.AboutPage })));
+const AboutPage = lazy(() => import('./pages/AboutPage').then((m) => ({ default: m.AboutPage })));
 const ContactPage = lazy(() => import('./pages/ContentPages').then((m) => ({ default: m.ContactPage })));
 const FaqPage = lazy(() => import('./pages/ContentPages').then((m) => ({ default: m.FaqPage })));
 const BlogPage = lazy(() => import('./pages/ContentPages').then((m) => ({ default: m.BlogPage })));
