@@ -1,7 +1,25 @@
+export interface FooterQuickLink {
+  id: string;
+  label: string;
+  url: string;
+  is_active?: boolean;
+}
+
+export type SocialPlatform = 'youtube' | 'facebook' | 'instagram' | 'threads' | 'whatsapp' | 'twitter' | 'linkedin';
+
+export interface SocialLinkItem {
+  id: string;
+  platform: SocialPlatform;
+  label: string;
+  url: string;
+  is_active?: boolean;
+}
+
 export interface StoreSettings {
   brand_name: string;
   tagline: string;
   logo_url?: string;
+  footer_logo_url?: string;
   favicon_url?: string;
   brand_icon?: string;
   currency: string;
@@ -9,6 +27,15 @@ export interface StoreSettings {
   announcement_text: string;
   support_email: string;
   support_phone: string;
+  office_address?: string;
+  footer_promise_title?: string;
+  footer_description?: string;
+  footer_closing_line?: string;
+  footer_quick_links_heading?: string;
+  footer_policies_heading?: string;
+  copyright_text?: string;
+  footer_quick_links?: FooterQuickLink[];
+  social_links?: SocialLinkItem[];
   gst_default_percent: number;
   cod_enabled: boolean;
   razorpay_enabled: boolean;
@@ -188,6 +215,20 @@ export interface SectionAddonBlock {
   cta_url?: string;
 }
 
+export interface HeroStatItem {
+  value: string;
+  label: string;
+}
+
+export interface ClinicalMetricItem {
+  icon?: string;
+  stat: string;
+  suffix?: string;
+  title: string;
+  description: string;
+  image_url?: string;
+}
+
 export interface HomepageSectionContent {
   badge?: string;
   icon?: string;
@@ -204,8 +245,14 @@ export interface HomepageSectionContent {
   video_autoplay?: boolean;
   video_muted?: boolean;
   video_loop?: boolean;
+  media_fit?: 'cover' | 'contain';
+  media_position?: 'left' | 'right';
+  media_caption?: string;
   background_color?: string;
   layout_variant?: string;
+  hero_stats?: HeroStatItem[];
+  marquee_items?: string[];
+  metrics?: ClinicalMetricItem[];
   addons?: SectionAddonBlock[];
 }
 
@@ -291,4 +338,5 @@ export interface BootstrapPayload {
   sections: HomepageSection[];
   nav_items: CmsItem[];
   banners?: CmsItem[];
+  policy_pages?: CmsItem[];
 }

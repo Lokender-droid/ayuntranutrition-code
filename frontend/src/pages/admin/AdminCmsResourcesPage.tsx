@@ -1,12 +1,22 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, Edit2, Eye, EyeOff, Film, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
-import { apiRequest } from '../../lib/api';
+import { Copy, Edit2, Eye, EyeOff, FileText, Film, Plus, RotateCcw, Share2, Trash2, Upload } from 'lucide-react';
+import { apiRequest, formatApiError } from '../../lib/api';
 import { useToast } from '../../context/ToastContext';
 import { Badge } from '../../components/ui/Badge';
 import { Modal } from '../../components/ui/Modal';
 import { RichTextEditor } from '../../components/ui/RichTextEditor';
-import type { BlogPost, Category, CmsItem, StoreSettings, User } from '../../types/commerce';
+import type {
+  BlogPost,
+  Category,
+  CmsItem,
+  FooterQuickLink,
+  SocialLinkItem,
+  SocialPlatform,
+  StoreSettings,
+  User,
+} from '../../types/commerce';
 
 export const AdminCategoriesPage: React.FC = () => {
   const qc = useQueryClient();
@@ -47,34 +57,51 @@ export const AdminCategoriesPage: React.FC = () => {
     reader.readAsDataURL(file);
   };
 
+  const [savingCat, setSavingCat] = useState(false);
+
   const createCat = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiRequest('/admin/categories', {
-      method: 'POST',
-      body: JSON.stringify({ name, description: desc, image_url: imageUrl, show_in_menu: showInMenu }),
-    });
-    setName('');
-    setDesc('');
-    await refresh();
-    pushToast('Category created');
+    if (savingCat || !name.trim()) return;
+    setSavingCat(true);
+    try {
+      await apiRequest('/admin/categories', {
+        method: 'POST',
+        body: JSON.stringify({ name: name.trim(), description: desc, image_url: imageUrl, show_in_menu: showInMenu }),
+      });
+      setName('');
+      setDesc('');
+      await refresh();
+      pushToast('Category created');
+    } catch (err: unknown) {
+      pushToast(formatApiError(err, 'Failed to create category'), 'error');
+    } finally {
+      setSavingCat(false);
+    }
   };
 
   const saveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editing) return;
-    await apiRequest(`/admin/categories/${editing.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        name: editing.name,
-        description: editing.description,
-        image_url: editing.image_url,
-        show_in_menu: Boolean(editing.show_in_menu),
-        sort_order: editing.sort_order ?? 1,
-      }),
-    });
-    setEditing(null);
-    await refresh();
-    pushToast('Category updated');
+    if (!editing || savingCat) return;
+    setSavingCat(true);
+    try {
+      await apiRequest(`/admin/categories/${editing.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: editing.name,
+          description: editing.description,
+          image_url: editing.image_url,
+          show_in_menu: Boolean(editing.show_in_menu),
+          sort_order: editing.sort_order ?? 1,
+        }),
+      });
+      setEditing(null);
+      await refresh();
+      pushToast('Category updated');
+    } catch (err: unknown) {
+      pushToast(formatApiError(err, 'Failed to update category'), 'error');
+    } finally {
+      setSavingCat(false);
+    }
   };
 
   const toggleMenu = async (cat: Category) => {
@@ -237,6 +264,7 @@ export const AdminCouponsPage: React.FC = () => {
   const [expiresAt, setExpiresAt] = useState('');
   const [type, setType] = useState<'percent' | 'fixed'>('percent');
   const [editingCoupon, setEditingCoupon] = useState<CouponRow | null>(null);
+  const [savingCoupon, setSavingCoupon] = useState(false);
 
   const { data: coupons = [] } = useQuery({
     queryKey: ['admin-coupons'],
@@ -245,42 +273,57 @@ export const AdminCouponsPage: React.FC = () => {
 
   const addCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiRequest('/admin/coupons', {
-      method: 'POST',
-      body: JSON.stringify({
-        code,
-        discount_type: type,
-        amount,
-        minimum_amount: minAmount,
-        max_uses: maxUses ? Number(maxUses) : null,
-        expires_at: expiresAt || null,
-        is_active: true,
-      }),
-    });
-    setCode('');
-    setExpiresAt('');
-    await qc.invalidateQueries({ queryKey: ['admin-coupons'] });
-    pushToast('Coupon created');
+    if (savingCoupon || !code.trim() || amount <= 0) return;
+    setSavingCoupon(true);
+    try {
+      await apiRequest('/admin/coupons', {
+        method: 'POST',
+        body: JSON.stringify({
+          code: code.trim(),
+          discount_type: type,
+          amount,
+          minimum_amount: minAmount,
+          max_uses: maxUses ? Number(maxUses) : null,
+          expires_at: expiresAt || null,
+          is_active: true,
+        }),
+      });
+      setCode('');
+      setExpiresAt('');
+      await qc.invalidateQueries({ queryKey: ['admin-coupons'] });
+      pushToast('Coupon created');
+    } catch (err: unknown) {
+      pushToast(formatApiError(err, 'Failed to create coupon'), 'error');
+    } finally {
+      setSavingCoupon(false);
+    }
   };
 
   const saveEditCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingCoupon) return;
-    await apiRequest(`/admin/coupons/${editingCoupon.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        code: editingCoupon.code,
-        discount_type: editingCoupon.discount_type,
-        amount: editingCoupon.amount,
-        minimum_amount: editingCoupon.minimum_amount,
-        max_uses: editingCoupon.max_uses,
-        expires_at: editingCoupon.expires_at,
-        is_active: Boolean(editingCoupon.is_active),
-      }),
-    });
-    setEditingCoupon(null);
-    await qc.invalidateQueries({ queryKey: ['admin-coupons'] });
-    pushToast('Coupon updated');
+    if (!editingCoupon || savingCoupon) return;
+    setSavingCoupon(true);
+    try {
+      await apiRequest(`/admin/coupons/${editingCoupon.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          code: editingCoupon.code,
+          discount_type: editingCoupon.discount_type,
+          amount: editingCoupon.amount,
+          minimum_amount: editingCoupon.minimum_amount,
+          max_uses: editingCoupon.max_uses,
+          expires_at: editingCoupon.expires_at,
+          is_active: Boolean(editingCoupon.is_active),
+        }),
+      });
+      setEditingCoupon(null);
+      await qc.invalidateQueries({ queryKey: ['admin-coupons'] });
+      pushToast('Coupon updated');
+    } catch (err: unknown) {
+      pushToast(formatApiError(err, 'Failed to update coupon'), 'error');
+    } finally {
+      setSavingCoupon(false);
+    }
   };
 
   return (
@@ -406,6 +449,7 @@ export const AdminShippingPage: React.FC = () => {
   const [codFee, setCodFee] = useState(49);
   const [codAvailable, setCodAvailable] = useState(true);
   const [editingRule, setEditingRule] = useState<ShippingRuleRow | null>(null);
+  const [savingRule, setSavingRule] = useState(false);
 
   const { data: rules = [] } = useQuery({
     queryKey: ['admin-shipping'],
@@ -414,33 +458,48 @@ export const AdminShippingPage: React.FC = () => {
 
   const addRule = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiRequest('/admin/shipping-rules', {
-      method: 'POST',
-      body: JSON.stringify({
-        name,
-        state_codes: stateCodes || '*',
-        flat_rate: flatRate,
-        free_shipping_threshold: threshold,
-        cod_fee: codFee,
-        cod_available: codAvailable,
-      }),
-    });
-    setName('');
-    setStateCodes('*');
-    await qc.invalidateQueries({ queryKey: ['admin-shipping'] });
-    pushToast('Shipping rule saved');
+    if (savingRule || !name.trim()) return;
+    setSavingRule(true);
+    try {
+      await apiRequest('/admin/shipping-rules', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: name.trim(),
+          state_codes: stateCodes || '*',
+          flat_rate: flatRate,
+          free_shipping_threshold: threshold,
+          cod_fee: codFee,
+          cod_available: codAvailable,
+        }),
+      });
+      setName('');
+      setStateCodes('*');
+      await qc.invalidateQueries({ queryKey: ['admin-shipping'] });
+      pushToast('Shipping rule saved');
+    } catch (err: unknown) {
+      pushToast(formatApiError(err, 'Failed to create shipping rule'), 'error');
+    } finally {
+      setSavingRule(false);
+    }
   };
 
   const saveEditRule = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingRule) return;
-    await apiRequest(`/admin/shipping-rules/${editingRule.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(editingRule),
-    });
-    setEditingRule(null);
-    await qc.invalidateQueries({ queryKey: ['admin-shipping'] });
-    pushToast('Shipping rule updated');
+    if (!editingRule || savingRule) return;
+    setSavingRule(true);
+    try {
+      await apiRequest(`/admin/shipping-rules/${editingRule.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(editingRule),
+      });
+      setEditingRule(null);
+      await qc.invalidateQueries({ queryKey: ['admin-shipping'] });
+      pushToast('Shipping rule updated');
+    } catch (err: unknown) {
+      pushToast(formatApiError(err, 'Failed to update shipping rule'), 'error');
+    } finally {
+      setSavingRule(false);
+    }
   };
 
   return (
@@ -541,7 +600,7 @@ export const AdminShippingPage: React.FC = () => {
 export const AdminCmsContentPage: React.FC = () => {
   const qc = useQueryClient();
   const { pushToast } = useToast();
-  const [tab, setTab] = useState<'nav_item' | 'faq' | 'testimonial' | 'banner' | 'blog'>('nav_item');
+  const [tab, setTab] = useState<'nav_item' | 'faq' | 'testimonial' | 'banner' | 'blog' | 'page_content'>('nav_item');
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [body, setBody] = useState('');
@@ -550,6 +609,8 @@ export const AdminCmsContentPage: React.FC = () => {
   const [editingCms, setEditingCms] = useState<CmsItem | null>(null);
   const [editingBlog, setEditingBlog] = useState<Partial<BlogPost> | null>(null);
   const [savingBlog, setSavingBlog] = useState(false);
+  const [editingPolicy, setEditingPolicy] = useState<Partial<CmsItem> | null>(null);
+  const [savingPolicy, setSavingPolicy] = useState(false);
 
   const { data: items = [] } = useQuery({
     queryKey: ['admin-cms', tab],
@@ -562,6 +623,7 @@ export const AdminCmsContentPage: React.FC = () => {
   const refresh = async () => {
     await qc.invalidateQueries({ queryKey: ['admin-cms', tab] });
     await qc.invalidateQueries({ queryKey: ['bootstrap'] });
+    await qc.invalidateQueries({ queryKey: ['cms-page'] });
     await qc.invalidateQueries({ queryKey: ['blog-posts'] });
     await qc.invalidateQueries({ queryKey: ['blog-post'] });
   };
@@ -677,16 +739,56 @@ export const AdminCmsContentPage: React.FC = () => {
     }
   };
 
+  const savePolicy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingPolicy?.title?.trim()) return;
+    setSavingPolicy(true);
+    try {
+      const normalizedSlug = (editingPolicy.slug || editingPolicy.title || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+      const payload = {
+        title: editingPolicy.title,
+        slug: normalizedSlug,
+        subtitle: editingPolicy.subtitle || '',
+        body: editingPolicy.body || '',
+        sort_order: Number(editingPolicy.sort_order ?? 10),
+        is_active: editingPolicy.is_active === undefined ? true : Boolean(editingPolicy.is_active),
+      };
+      if (editingPolicy.id) {
+        await apiRequest(`/admin/cms/page_content/${editingPolicy.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+        pushToast('Policy page updated & synced to Footer');
+      } else {
+        await apiRequest('/admin/cms/page_content', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        pushToast('New policy page added to Footer');
+      }
+      setEditingPolicy(null);
+      await refresh();
+    } catch (err: unknown) {
+      pushToast(err instanceof Error ? err.message : 'Failed to save policy page', 'error');
+    } finally {
+      setSavingPolicy(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D]">CMS Navigation, Banners &amp; Content</h1>
-        <p className="text-xs sm:text-sm text-[#4D5E57]">Control which links show in Desktop/Mobile menus, upload images/videos, and toggle visibility.</p>
+        <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D]">CMS Navigation, Policies, Banners &amp; Content</h1>
+        <p className="text-xs sm:text-sm text-[#4D5E57]">Control navigation menus, Footer policy pages, blogs, FAQs, testimonials, and banners from the backend.</p>
       </div>
 
       <div className="flex flex-wrap gap-2">
         {([
           ['nav_item', 'Navigation Menu'],
+          ['page_content', 'Policy Pages (Footer)'],
           ['faq', 'FAQs'],
           ['testimonial', 'Testimonials'],
           ['banner', 'Banners'],
@@ -730,6 +832,31 @@ export const AdminCmsContentPage: React.FC = () => {
             <Plus className="h-4 w-4" /> Write New Blog Post
           </button>
         </div>
+      ) : tab === 'page_content' ? (
+        <div className="rounded-2xl border border-[#E2D8C4] bg-white p-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="font-bold text-sm text-[#0F241D]">Footer Policy &amp; Services Pages</div>
+            <p className="text-xs text-[#4D5E57]">
+              Create, edit, publish, or hide policy pages (Privacy Policy, Terms &amp; Conditions, Shopping &amp; Delivery, Shipping, Refund &amp; Cancellation). Active pages appear automatically in the Footer.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              setEditingPolicy({
+                title: '',
+                slug: '',
+                subtitle: 'Effective 2026',
+                body: '<p>Enter policy details here...</p>',
+                sort_order: items.length + 1,
+                is_active: true,
+              })
+            }
+            className="min-h-[42px] inline-flex items-center gap-1.5 rounded-full bg-[#0F241D] px-5 text-xs sm:text-sm font-bold text-white cursor-pointer"
+          >
+            <Plus className="h-4 w-4" /> Add Policy Page
+          </button>
+        </div>
       ) : (
         <form onSubmit={createItem} className="rounded-2xl border border-[#E2D8C4] bg-white p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
           <input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder={tab === 'nav_item' ? 'Menu Label (e.g. Track Order)' : 'Title / Question'} className="min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
@@ -765,6 +892,14 @@ export const AdminCmsContentPage: React.FC = () => {
                   <div className="text-xs text-[#4D5E57] truncate">
                     {'subtitle' in item ? `${item.subtitle || ''} ${cms.body ? `• ${cms.body.slice(0, 60)}` : ''}` : (item as BlogPost).category}
                   </div>
+                  {tab === 'page_content' && cms.slug && (
+                    <div className="flex flex-wrap items-center gap-2 mt-1">
+                      <span className="text-[10px] font-mono rounded bg-[#EFE7D8] px-2 py-0.5 text-[#0F241D]">
+                        URL: {['privacy-policy', 'terms', 'shipping-policy', 'refund-policy', 'cancellation-policy', 'about'].includes(cms.slug) ? `/${cms.slug}` : `/policies/${cms.slug}`}
+                      </span>
+                      <span className="text-[10px] text-[#4D5E57]">Order: {cms.sort_order ?? 0}</span>
+                    </div>
+                  )}
                   {tab === 'nav_item' && (
                     <div className="flex gap-1.5 mt-1">
                       <span className="text-[10px] rounded bg-[#EFE7D8] px-2 py-0.5 font-semibold">
@@ -818,7 +953,7 @@ export const AdminCmsContentPage: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setEditingCms(cms)}
+                      onClick={() => (tab === 'page_content' ? setEditingPolicy(cms) : setEditingCms(cms))}
                       aria-label={`Edit ${item.title}`}
                       className="p-2 text-[#0F241D] hover:bg-[#EFE7D8] rounded-lg cursor-pointer"
                     >
@@ -923,6 +1058,85 @@ export const AdminCmsContentPage: React.FC = () => {
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setEditingCms(null)} className="min-h-[40px] rounded-full border border-[#D4CBB8] px-5 text-xs font-semibold">Cancel</button>
               <button type="submit" className="min-h-[40px] rounded-full bg-[#0F241D] px-5 text-xs font-bold text-white cursor-pointer">Save Changes</button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Policy Page Rich Editor Modal */}
+      <Modal
+        open={Boolean(editingPolicy)}
+        onClose={() => setEditingPolicy(null)}
+        title={editingPolicy?.id ? 'Edit Policy Page' : 'Create Policy Page'}
+        maxWidth="max-w-3xl"
+      >
+        {editingPolicy && (
+          <form onSubmit={savePolicy} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Policy Title *</label>
+                <input
+                  required
+                  value={editingPolicy.title || ''}
+                  onChange={(e) => setEditingPolicy({ ...editingPolicy, title: e.target.value })}
+                  placeholder="e.g. Shopping & Delivery"
+                  className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">URL Slug</label>
+                <input
+                  value={editingPolicy.slug || ''}
+                  onChange={(e) => setEditingPolicy({ ...editingPolicy, slug: e.target.value })}
+                  placeholder="auto-generated-from-title"
+                  className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Subtitle / Effective Date</label>
+                <input
+                  value={editingPolicy.subtitle || ''}
+                  onChange={(e) => setEditingPolicy({ ...editingPolicy, subtitle: e.target.value })}
+                  placeholder="Effective January 2026"
+                  className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Footer Display Order</label>
+                <input
+                  type="number"
+                  value={editingPolicy.sort_order ?? 1}
+                  onChange={(e) => setEditingPolicy({ ...editingPolicy, sort_order: Number(e.target.value) })}
+                  className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editingPolicy.is_active === undefined ? true : Boolean(editingPolicy.is_active === true || editingPolicy.is_active === 1)}
+                    onChange={(e) => setEditingPolicy({ ...editingPolicy, is_active: e.target.checked })}
+                    className="h-4 w-4 accent-[#0F241D]"
+                  />
+                  Show in Storefront Footer (Published)
+                </label>
+              </div>
+              <div className="sm:col-span-2">
+                <RichTextEditor
+                  label="Policy Content (Headings, Bold, Italic, Lists, Links)"
+                  value={editingPolicy.body || ''}
+                  onChange={(next) => setEditingPolicy({ ...editingPolicy, body: next })}
+                  rows={8}
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditingPolicy(null)} className="min-h-[42px] rounded-full border border-[#D4CBB8] px-5 text-sm font-semibold">
+                Cancel
+              </button>
+              <button type="submit" disabled={savingPolicy} className="min-h-[42px] rounded-full bg-[#0F241D] px-6 text-sm font-bold text-white cursor-pointer disabled:opacity-50">
+                {savingPolicy ? 'Saving...' : editingPolicy.id ? 'Save Policy Page' : 'Create Policy Page'}
+              </button>
             </div>
           </form>
         )}
@@ -1225,8 +1439,9 @@ export const AdminSettingsPage: React.FC = () => {
   });
 
   const [form, setForm] = useState<Partial<StoreSettings> & { razorpay_key_secret?: string }>({});
+  const [savingSettings, setSavingSettings] = useState(false);
 
-  const uploadBrandAsset = async (file: File, field: 'logo_url' | 'favicon_url') => {
+  const uploadBrandAsset = async (file: File, field: 'logo_url' | 'footer_logo_url' | 'favicon_url') => {
     const reader = new FileReader();
     reader.onload = async () => {
       const base64 = String(reader.result || '').split(',')[1] || '';
@@ -1235,104 +1450,419 @@ export const AdminSettingsPage: React.FC = () => {
         body: JSON.stringify({ file_name: file.name, mime_type: file.type, base64_data: base64 }),
       });
       setForm((prev) => ({ ...prev, [field]: data.url }));
-      pushToast('Brand asset uploaded — click Save Settings to apply');
+      pushToast('Brand asset uploaded — click Save All Settings to apply');
     };
     reader.readAsDataURL(file);
   };
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiRequest('/admin/settings', { method: 'PATCH', body: JSON.stringify(form) });
-    await qc.invalidateQueries({ queryKey: ['admin-settings'] });
-    await qc.invalidateQueries({ queryKey: ['bootstrap'] });
-    pushToast('Website & Payment settings saved');
+    if (savingSettings) return;
+    setSavingSettings(true);
+    try {
+      await apiRequest('/admin/settings', { method: 'PATCH', body: JSON.stringify(form) });
+      await qc.invalidateQueries({ queryKey: ['admin-settings'] });
+      await qc.invalidateQueries({ queryKey: ['bootstrap'] });
+      pushToast('Website, Footer & Social settings saved');
+    } catch (err: unknown) {
+      pushToast(formatApiError(err, 'Failed to save settings'), 'error');
+    } finally {
+      setSavingSettings(false);
+    }
   };
 
   if (!settings) return <div>Loading settings...</div>;
 
+  const quickLinks: FooterQuickLink[] = form.footer_quick_links ?? settings.footer_quick_links ?? [];
+  const socialLinks: SocialLinkItem[] = form.social_links ?? settings.social_links ?? [];
+
+  const updateQuickLink = (idx: number, patch: Partial<FooterQuickLink>) => {
+    const next = quickLinks.map((q, i) => (i === idx ? { ...q, ...patch } : q));
+    setForm((prev) => ({ ...prev, footer_quick_links: next }));
+  };
+
+  const addQuickLink = () => {
+    setForm((prev) => ({
+      ...prev,
+      footer_quick_links: [...quickLinks, { id: `ql-${Date.now()}`, label: 'New Link', url: '/shop', is_active: true }],
+    }));
+  };
+
+  const removeQuickLink = (idx: number) => {
+    setForm((prev) => ({ ...prev, footer_quick_links: quickLinks.filter((_, i) => i !== idx) }));
+  };
+
+  const updateSocialLink = (idx: number, patch: Partial<SocialLinkItem>) => {
+    const next = socialLinks.map((s, i) => (i === idx ? { ...s, ...patch } : s));
+    setForm((prev) => ({ ...prev, social_links: next }));
+  };
+
+  const addSocialLink = () => {
+    setForm((prev) => ({
+      ...prev,
+      social_links: [
+        ...socialLinks,
+        { id: `soc-${Date.now()}`, platform: 'instagram', label: 'Instagram', url: 'https://instagram.com/', is_active: true },
+      ],
+    }));
+  };
+
+  const removeSocialLink = (idx: number) => {
+    setForm((prev) => ({ ...prev, social_links: socialLinks.filter((_, i) => i !== idx) }));
+  };
+
   return (
-    <div className="space-y-6 max-w-2xl">
-      <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D]">Website, Branding &amp; Gateway Settings</h1>
-      <form onSubmit={save} className="rounded-2xl border border-[#E2D8C4] bg-white p-6 space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold mb-1">Brand Name (Write-on Text)</label>
-            <input value={form.brand_name ?? settings.brand_name ?? ''} onChange={(e) => setForm({ ...form, brand_name: e.target.value })} placeholder="Leave blank for no text" className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Tagline (Optional Write-on Text)</label>
-            <input value={form.tagline ?? settings.tagline ?? ''} onChange={(e) => setForm({ ...form, tagline: e.target.value })} placeholder="Leave blank for no tagline" className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
-          </div>
-        </div>
-
+    <div className="space-y-6 max-w-4xl">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <label className="block text-xs font-semibold mb-1">Website Logo Image URL</label>
-          <div className="flex flex-wrap gap-2">
-            <input value={form.logo_url ?? settings.logo_url ?? ''} onChange={(e) => setForm({ ...form, logo_url: e.target.value })} placeholder="Upload or paste image URL — shows only this logo image if set" className="flex-1 min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-xs" />
-            <label className="min-h-[40px] inline-flex items-center gap-1 rounded-full bg-[#EFE7D8] px-3 text-xs font-bold cursor-pointer">
-              <Upload className="h-3.5 w-3.5" /> Upload
-              <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && uploadBrandAsset(e.target.files[0], 'logo_url')} />
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D]">Website, Footer &amp; Gateway Settings</h1>
+          <p className="text-xs sm:text-sm text-[#4D5E57]">Manage storefront branding, footer columns, office address, social media links, and Razorpay configuration.</p>
+        </div>
+        <Link
+          to="/admin/cms"
+          className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full border border-[#0F241D] px-4 text-xs font-bold text-[#0F241D] hover:bg-[#EFE7D8]"
+        >
+          <FileText className="h-3.5 w-3.5" /> Manage Footer Policy Pages
+        </Link>
+      </div>
+
+      <form onSubmit={save} className="space-y-6">
+        {/* Card 1: Branding & Payment Gateway */}
+        <div className="rounded-2xl border border-[#E2D8C4] bg-white p-6 space-y-4">
+          <h2 className="font-display text-lg font-bold text-[#0F241D]">Branding &amp; Payment Gateway</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold mb-1">Brand Name (Write-on Text)</label>
+              <input value={form.brand_name ?? settings.brand_name ?? ''} onChange={(e) => setForm({ ...form, brand_name: e.target.value })} placeholder="Leave blank for no text" className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Tagline (Optional Write-on Text)</label>
+              <input value={form.tagline ?? settings.tagline ?? ''} onChange={(e) => setForm({ ...form, tagline: e.target.value })} placeholder="Leave blank for no tagline" className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="rounded-xl border border-[#E2D8C4] bg-[#FBF9F5] p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-bold text-[#0F241D]">Header / Homepage Logo Image</label>
+                {(form.logo_url ?? settings.logo_url) && (
+                  <img
+                    src={form.logo_url ?? settings.logo_url}
+                    alt="Header Logo Preview"
+                    className="h-8 max-w-[120px] object-contain"
+                  />
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  value={form.logo_url ?? settings.logo_url ?? ''}
+                  onChange={(e) => setForm({ ...form, logo_url: e.target.value })}
+                  placeholder="Upload or paste Header logo URL..."
+                  className="flex-1 min-h-[38px] rounded-xl border border-[#D4CBB8] bg-white px-3 text-xs"
+                />
+                <label className="min-h-[38px] inline-flex items-center gap-1 rounded-full bg-[#EFE7D8] px-3 text-xs font-bold cursor-pointer">
+                  <Upload className="h-3.5 w-3.5" /> Upload
+                  <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && uploadBrandAsset(e.target.files[0], 'logo_url')} />
+                </label>
+                {(form.logo_url ?? settings.logo_url) ? (
+                  <button type="button" onClick={() => setForm({ ...form, logo_url: '' })} className="min-h-[38px] rounded-full border border-red-200 bg-red-50 px-3 text-xs font-semibold text-red-700 cursor-pointer">
+                    Clear
+                  </button>
+                ) : null}
+              </div>
+              <p className="text-[11px] text-[#4D5E57]">
+                Displayed in the top Header &amp; Mobile menu. Clear to show Brand Name text instead.
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-[#E2D8C4] bg-[#FBF9F5] p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-bold text-[#0F241D]">Footer Logo Image (Separate)</label>
+                {(form.footer_logo_url ?? settings.footer_logo_url ?? form.logo_url ?? settings.logo_url) && (
+                  <div className="rounded-lg bg-[#0F241D] px-2.5 py-1">
+                    <img
+                      src={form.footer_logo_url || settings.footer_logo_url || form.logo_url || settings.logo_url}
+                      alt="Footer Logo Preview"
+                      className="h-7 max-w-[120px] object-contain"
+                    />
+                  </div>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  value={form.footer_logo_url ?? settings.footer_logo_url ?? ''}
+                  onChange={(e) => setForm({ ...form, footer_logo_url: e.target.value })}
+                  placeholder="Upload light/white logo for dark footer..."
+                  className="flex-1 min-h-[38px] rounded-xl border border-[#D4CBB8] bg-white px-3 text-xs"
+                />
+                <label className="min-h-[38px] inline-flex items-center gap-1 rounded-full bg-[#EFE7D8] px-3 text-xs font-bold cursor-pointer">
+                  <Upload className="h-3.5 w-3.5" /> Upload
+                  <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && uploadBrandAsset(e.target.files[0], 'footer_logo_url')} />
+                </label>
+                {(form.footer_logo_url ?? settings.footer_logo_url) ? (
+                  <button type="button" onClick={() => setForm({ ...form, footer_logo_url: '' })} className="min-h-[38px] rounded-full border border-red-200 bg-red-50 px-3 text-xs font-semibold text-red-700 cursor-pointer">
+                    Clear
+                  </button>
+                ) : null}
+              </div>
+              <p className="text-[11px] text-[#4D5E57]">
+                Displayed specifically in the dark green Footer. Falls back to Header Logo if blank.
+              </p>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold mb-1">Announcement Bar Text</label>
+            <input value={form.announcement_text ?? settings.announcement_text ?? ''} onChange={(e) => setForm({ ...form, announcement_text: e.target.value })} className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold mb-1">Razorpay Key ID (Public)</label>
+              <input value={form.razorpay_key_id ?? settings.razorpay_key_id ?? ''} onChange={(e) => setForm({ ...form, razorpay_key_id: e.target.value })} className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">
+                Razorpay Key Secret (Server-Only • {settings.razorpay_key_secret_configured ? 'Configured' : 'Not set'})
+              </label>
+              <input type="password" placeholder="Leave blank to keep existing secret" onChange={(e) => setForm({ ...form, razorpay_key_secret: e.target.value })} className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <label className="inline-flex items-center gap-2 rounded-xl border border-[#E2D8C4] bg-[#FBF9F5] p-3 text-xs font-semibold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.razorpay_enabled ?? settings.razorpay_enabled !== false}
+                onChange={(e) => setForm({ ...form, razorpay_enabled: e.target.checked })}
+                className="h-4 w-4 accent-[#0F241D]"
+              />
+              Enable Razorpay Online Payments
             </label>
-            {(form.logo_url ?? settings.logo_url) ? (
-              <button type="button" onClick={() => setForm({ ...form, logo_url: '' })} className="min-h-[40px] rounded-full border border-red-200 bg-red-50 px-3 text-xs font-semibold text-red-700 cursor-pointer">
-                Clear Image
-              </button>
-            ) : null}
-          </div>
-          <p className="text-[11px] text-[#4D5E57] mt-1">
-            When a logo image is set, only the image displays in Header &amp; Footer. Clear the image to display your Brand Name / Tagline text instead.
-          </p>
-        </div>
-
-        <div>
-          <label className="block text-xs font-semibold mb-1">Announcement Bar Text</label>
-          <input defaultValue={settings.announcement_text} onChange={(e) => setForm({ ...form, announcement_text: e.target.value })} className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold mb-1">Support Email</label>
-            <input defaultValue={settings.support_email} onChange={(e) => setForm({ ...form, support_email: e.target.value })} className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Support Phone</label>
-            <input defaultValue={settings.support_phone} onChange={(e) => setForm({ ...form, support_phone: e.target.value })} className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+            <label className="inline-flex items-center gap-2 rounded-xl border border-[#E2D8C4] bg-[#FBF9F5] p-3 text-xs font-semibold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.cod_enabled ?? settings.cod_enabled !== false}
+                onChange={(e) => setForm({ ...form, cod_enabled: e.target.checked })}
+                className="h-4 w-4 accent-[#0F241D]"
+              />
+              Enable Cash on Delivery (COD)
+            </label>
           </div>
         </div>
 
-        <div>
-          <label className="block text-xs font-semibold mb-1">Razorpay Key ID (Public)</label>
-          <input defaultValue={settings.razorpay_key_id} onChange={(e) => setForm({ ...form, razorpay_key_id: e.target.value })} className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+        {/* Card 2: Footer Copy, Address & Contact */}
+        <div className="rounded-2xl border border-[#E2D8C4] bg-white p-6 space-y-4">
+          <h2 className="font-display text-lg font-bold text-[#0F241D]">Footer Text, Office Address &amp; Copyright</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold mb-1">Footer Promise Heading (Italic)</label>
+              <input
+                value={form.footer_promise_title ?? settings.footer_promise_title ?? ''}
+                onChange={(e) => setForm({ ...form, footer_promise_title: e.target.value })}
+                placeholder="Your wellness our promise"
+                className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Footer Closing Line</label>
+              <input
+                value={form.footer_closing_line ?? settings.footer_closing_line ?? ''}
+                onChange={(e) => setForm({ ...form, footer_closing_line: e.target.value })}
+                placeholder="Your Goals. Your Strength. Your Ayuntra."
+                className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold mb-1">Footer Brand Description</label>
+              <textarea
+                rows={2}
+                value={form.footer_description ?? settings.footer_description ?? ''}
+                onChange={(e) => setForm({ ...form, footer_description: e.target.value })}
+                className="w-full rounded-xl border border-[#D4CBB8] p-2.5 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Column 2 Heading (Quick Links)</label>
+              <input
+                value={form.footer_quick_links_heading ?? settings.footer_quick_links_heading ?? 'Quick Links'}
+                onChange={(e) => setForm({ ...form, footer_quick_links_heading: e.target.value })}
+                className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Column 3 Heading (Policies / Services)</label>
+              <input
+                value={form.footer_policies_heading ?? settings.footer_policies_heading ?? 'Services'}
+                onChange={(e) => setForm({ ...form, footer_policies_heading: e.target.value })}
+                className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold mb-1">Office Address (Column 4 — supports multiple lines)</label>
+              <textarea
+                rows={3}
+                value={form.office_address ?? settings.office_address ?? ''}
+                onChange={(e) => setForm({ ...form, office_address: e.target.value })}
+                placeholder="Office No. BH-817-818, 8th Floor..."
+                className="w-full rounded-xl border border-[#D4CBB8] p-2.5 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Support / Footer Email</label>
+              <input
+                value={form.support_email ?? settings.support_email ?? ''}
+                onChange={(e) => setForm({ ...form, support_email: e.target.value })}
+                className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Support / Footer Phone</label>
+              <input
+                value={form.support_phone ?? settings.support_phone ?? ''}
+                onChange={(e) => setForm({ ...form, support_phone: e.target.value })}
+                className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold mb-1">Bottom Copyright Text</label>
+              <input
+                value={form.copyright_text ?? settings.copyright_text ?? ''}
+                onChange={(e) => setForm({ ...form, copyright_text: e.target.value })}
+                placeholder="Copyright © 2026 | Ayuntra Nutrition"
+                className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
+              />
+            </div>
+          </div>
         </div>
-        <div>
-          <label className="block text-xs font-semibold mb-1">
-            Razorpay Key Secret (Server-Only • {settings.razorpay_key_secret_configured ? 'Configured' : 'Not set'})
-          </label>
-          <input type="password" placeholder="Leave blank to keep existing secret" onChange={(e) => setForm({ ...form, razorpay_key_secret: e.target.value })} className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+
+        {/* Card 3: Quick Links */}
+        <div className="rounded-2xl border border-[#E2D8C4] bg-white p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-lg font-bold text-[#0F241D]">Footer Quick Links</h2>
+              <p className="text-xs text-[#4D5E57]">Add, rename, toggle visibility, or remove links shown under Quick Links.</p>
+            </div>
+            <button
+              type="button"
+              onClick={addQuickLink}
+              className="min-h-[36px] inline-flex items-center gap-1 rounded-full bg-[#EFE7D8] px-3.5 text-xs font-bold text-[#0F241D] cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" /> Add Quick Link
+            </button>
+          </div>
+          <div className="space-y-2.5">
+            {quickLinks.map((ql, idx) => (
+              <div key={ql.id} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center rounded-xl border border-[#EFE7D8] bg-[#FBF9F5] p-2.5">
+                <input
+                  value={ql.label}
+                  onChange={(e) => updateQuickLink(idx, { label: e.target.value })}
+                  placeholder="Label (e.g. Home)"
+                  className="sm:col-span-4 min-h-[38px] rounded-lg border border-[#D4CBB8] bg-white px-3 text-xs font-medium"
+                />
+                <input
+                  value={ql.url}
+                  onChange={(e) => updateQuickLink(idx, { url: e.target.value })}
+                  placeholder="URL (e.g. /shop)"
+                  className="sm:col-span-5 min-h-[38px] rounded-lg border border-[#D4CBB8] bg-white px-3 text-xs font-mono"
+                />
+                <label className="sm:col-span-2 inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer px-1">
+                  <input
+                    type="checkbox"
+                    checked={ql.is_active !== false}
+                    onChange={(e) => updateQuickLink(idx, { is_active: e.target.checked })}
+                    className="h-4 w-4 accent-[#0F241D]"
+                  />
+                  Show
+                </label>
+                <button
+                  type="button"
+                  onClick={() => removeQuickLink(idx)}
+                  aria-label="Remove quick link"
+                  className="sm:col-span-1 justify-self-end p-2 text-red-700 hover:bg-red-50 rounded-lg cursor-pointer"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            ))}
+          </div>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-          <label className="inline-flex items-center gap-2 rounded-xl border border-[#E2D8C4] bg-[#FBF9F5] p-3 text-xs font-semibold cursor-pointer">
-            <input
-              type="checkbox"
-              checked={form.razorpay_enabled ?? settings.razorpay_enabled !== false}
-              onChange={(e) => setForm({ ...form, razorpay_enabled: e.target.checked })}
-              className="h-4 w-4 accent-[#0F241D]"
-            />
-            Enable Razorpay Online Payments
-          </label>
-          <label className="inline-flex items-center gap-2 rounded-xl border border-[#E2D8C4] bg-[#FBF9F5] p-3 text-xs font-semibold cursor-pointer">
-            <input
-              type="checkbox"
-              checked={form.cod_enabled ?? settings.cod_enabled !== false}
-              onChange={(e) => setForm({ ...form, cod_enabled: e.target.checked })}
-              className="h-4 w-4 accent-[#0F241D]"
-            />
-            Enable Cash on Delivery (COD)
-          </label>
+
+        {/* Card 4: Social Media Links */}
+        <div className="rounded-2xl border border-[#E2D8C4] bg-white p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-lg font-bold text-[#0F241D] inline-flex items-center gap-2">
+                <Share2 className="h-4 w-4 text-[#9F5B2A]" /> Footer Social Media Links
+              </h2>
+              <p className="text-xs text-[#4D5E57]">Add YouTube, Facebook, Instagram, Threads, WhatsApp, X, or LinkedIn icons and profile links.</p>
+            </div>
+            <button
+              type="button"
+              onClick={addSocialLink}
+              className="min-h-[36px] inline-flex items-center gap-1 rounded-full bg-[#EFE7D8] px-3.5 text-xs font-bold text-[#0F241D] cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" /> Add Social Link
+            </button>
+          </div>
+          <div className="space-y-2.5">
+            {socialLinks.map((soc, idx) => (
+              <div key={soc.id} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center rounded-xl border border-[#EFE7D8] bg-[#FBF9F5] p-2.5">
+                <select
+                  value={soc.platform}
+                  onChange={(e) => updateSocialLink(idx, { platform: e.target.value as SocialPlatform })}
+                  className="sm:col-span-3 min-h-[38px] rounded-lg border border-[#D4CBB8] bg-white px-2.5 text-xs font-semibold"
+                >
+                  <option value="youtube">YouTube</option>
+                  <option value="facebook">Facebook</option>
+                  <option value="instagram">Instagram</option>
+                  <option value="threads">Threads</option>
+                  <option value="whatsapp">WhatsApp</option>
+                  <option value="twitter">X (Twitter)</option>
+                  <option value="linkedin">LinkedIn</option>
+                </select>
+                <input
+                  value={soc.label}
+                  onChange={(e) => updateSocialLink(idx, { label: e.target.value })}
+                  placeholder="Label"
+                  className="sm:col-span-2 min-h-[38px] rounded-lg border border-[#D4CBB8] bg-white px-2.5 text-xs"
+                />
+                <input
+                  value={soc.url}
+                  onChange={(e) => updateSocialLink(idx, { url: e.target.value })}
+                  placeholder="https://..."
+                  className="sm:col-span-4 min-h-[38px] rounded-lg border border-[#D4CBB8] bg-white px-3 text-xs font-mono"
+                />
+                <label className="sm:col-span-2 inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer px-1">
+                  <input
+                    type="checkbox"
+                    checked={soc.is_active !== false}
+                    onChange={(e) => updateSocialLink(idx, { is_active: e.target.checked })}
+                    className="h-4 w-4 accent-[#0F241D]"
+                  />
+                  Active
+                </label>
+                <button
+                  type="button"
+                  onClick={() => removeSocialLink(idx)}
+                  aria-label="Remove social link"
+                  className="sm:col-span-1 justify-self-end p-2 text-red-700 hover:bg-red-50 rounded-lg cursor-pointer"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            ))}
+            {socialLinks.length === 0 && (
+              <p className="text-xs text-[#4D5E57]">No social links added yet. Click &ldquo;Add Social Link&rdquo; above.</p>
+            )}
+          </div>
         </div>
-        <button type="submit" className="min-h-[44px] rounded-full bg-[#0F241D] px-6 text-sm font-bold text-white cursor-pointer">
-          Save Settings
-        </button>
+
+        <div className="sticky bottom-4 z-10 flex justify-end">
+          <button type="submit" disabled={savingSettings} className="min-h-[46px] rounded-full bg-[#0F241D] px-8 text-sm font-bold text-white shadow-lg hover:bg-[#193A2F] cursor-pointer disabled:opacity-50">
+            {savingSettings ? 'Saving Settings...' : 'Save All Settings'}
+          </button>
+        </div>
       </form>
     </div>
   );

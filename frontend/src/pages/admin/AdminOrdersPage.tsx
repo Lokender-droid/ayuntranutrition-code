@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Eye, RefreshCw, Search } from 'lucide-react';
-import { apiRequest, formatINR } from '../../lib/api';
+import { apiRequest, formatApiError, formatINR } from '../../lib/api';
 import { useToast } from '../../context/ToastContext';
 import { Modal } from '../../components/ui/Modal';
 import { Badge } from '../../components/ui/Badge';
@@ -18,8 +18,9 @@ export const AdminOrdersPage: React.FC = () => {
   const [courier, setCourier] = useState('BlueDart Express');
   const [note, setNote] = useState('');
   const [isPublicNote, setIsPublicNote] = useState(true);
+  const [orderBusy, setOrderBusy] = useState(false);
 
-  const { data: orders = [] } = useQuery({
+  const { data: orders = [], isLoading: ordersLoading, isError: ordersError, error: ordersErrObj, refetch: refetchOrders } = useQuery({
     queryKey: ['admin-orders'],
     queryFn: async () => (await apiRequest<OrderRecord[]>('/admin/orders')).data,
   });
@@ -50,31 +51,47 @@ export const AdminOrdersPage: React.FC = () => {
 
   const updateStatus = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeOrder) return;
-    await apiRequest(`/admin/orders/${activeOrder.id}/status`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        status: statusVal,
-        tracking_number: tracking,
-        courier_name: courier,
-        note: note || undefined,
-        is_public: isPublicNote,
-      }),
-    });
-    await qc.invalidateQueries({ queryKey: ['admin-orders'] });
-    pushToast(`Order ${activeOrder.order_number} updated to ${statusVal}`);
-    setActiveOrder(null);
+    if (!activeOrder || orderBusy) return;
+    setOrderBusy(true);
+    try {
+      await apiRequest(`/admin/orders/${activeOrder.id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          status: statusVal,
+          tracking_number: tracking,
+          courier_name: courier,
+          note: note || undefined,
+          is_public: isPublicNote,
+        }),
+      });
+      await qc.invalidateQueries({ queryKey: ['admin-orders'] });
+      await qc.invalidateQueries({ queryKey: ['account-orders'] });
+      pushToast(`Order ${activeOrder.order_number} updated to ${statusVal}`);
+      setActiveOrder(null);
+    } catch (err: unknown) {
+      pushToast(formatApiError(err, 'Could not update order'), 'error');
+    } finally {
+      setOrderBusy(false);
+    }
   };
 
   const processRefund = async (ord: OrderRecord) => {
-    if (!window.confirm(`Issue full refund of ${formatINR(ord.grand_total)} for ${ord.order_number}?`)) return;
-    await apiRequest(`/admin/orders/${ord.id}/refund`, {
-      method: 'POST',
-      body: JSON.stringify({ amount: ord.grand_total, reason: 'Admin issued refund' }),
-    });
-    await qc.invalidateQueries({ queryKey: ['admin-orders'] });
-    pushToast('Refund recorded');
-    setActiveOrder(null);
+    if (orderBusy || !window.confirm(`Issue full refund of ${formatINR(ord.grand_total)} for ${ord.order_number}?`)) return;
+    setOrderBusy(true);
+    try {
+      await apiRequest(`/admin/orders/${ord.id}/refund`, {
+        method: 'POST',
+        body: JSON.stringify({ amount: ord.grand_total, reason: 'Admin issued refund' }),
+      });
+      await qc.invalidateQueries({ queryKey: ['admin-orders'] });
+      await qc.invalidateQueries({ queryKey: ['account-orders'] });
+      pushToast('Refund recorded');
+      setActiveOrder(null);
+    } catch (err: unknown) {
+      pushToast(formatApiError(err, 'Refund failed'), 'error');
+    } finally {
+      setOrderBusy(false);
+    }
   };
 
   return (
@@ -112,6 +129,22 @@ export const AdminOrdersPage: React.FC = () => {
         ))}
       </div>
 
+      {ordersError ? (
+        <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center space-y-3">
+          <p className="text-sm font-semibold text-red-900">{formatApiError(ordersErrObj, 'Failed to load orders')}</p>
+          <button type="button" onClick={() => refetchOrders()} className="min-h-[38px] rounded-full bg-[#0F241D] px-5 text-xs font-bold text-white cursor-pointer">
+            Retry
+          </button>
+        </div>
+      ) : ordersLoading ? (
+        <div className="rounded-2xl border border-[#E2D8C4] bg-white p-8 text-center text-sm text-[#4D5E57]">
+          Loading orders...
+        </div>
+      ) : filteredOrders.length === 0 ? (
+        <div className="rounded-2xl border border-[#E2D8C4] bg-white p-10 text-center text-sm text-[#4D5E57]">
+          No orders found matching this filter.
+        </div>
+      ) : (
       <div className="rounded-2xl border border-[#E2D8C4] bg-white overflow-x-auto">
         <table className="w-full text-left text-sm min-w-[680px]">
           <thead className="bg-[#FBF9F5] border-b border-[#E2D8C4] text-xs uppercase text-[#4D5E57]">
@@ -153,6 +186,7 @@ export const AdminOrdersPage: React.FC = () => {
           </tbody>
         </table>
       </div>
+      )}
 
       <Modal open={Boolean(activeOrder)} onClose={() => setActiveOrder(null)} title={`Order ${activeOrder?.order_number || ''}`} maxWidth="max-w-xl">
         {activeOrder && (
@@ -198,14 +232,19 @@ export const AdminOrdersPage: React.FC = () => {
                 {activeOrder.status !== 'refunded' && (
                   <button
                     type="button"
+                    disabled={orderBusy}
                     onClick={() => processRefund(activeOrder)}
-                    className="min-h-[40px] inline-flex items-center gap-1.5 rounded-full border border-red-300 bg-red-50 px-4 text-xs font-bold text-red-700 cursor-pointer"
+                    className="min-h-[40px] inline-flex items-center gap-1.5 rounded-full border border-red-300 bg-red-50 px-4 text-xs font-bold text-red-700 cursor-pointer disabled:opacity-50"
                   >
                     <RefreshCw className="h-3.5 w-3.5" /> Issue Refund
                   </button>
                 )}
-                <button type="submit" className="min-h-[40px] rounded-full bg-[#0F241D] px-5 text-xs font-bold text-white cursor-pointer ml-auto">
-                  Update Order
+                <button
+                  type="submit"
+                  disabled={orderBusy}
+                  className="min-h-[40px] rounded-full bg-[#0F241D] px-5 text-xs font-bold text-white cursor-pointer ml-auto disabled:opacity-50"
+                >
+                  {orderBusy ? 'Updating...' : 'Update Order'}
                 </button>
               </div>
             </form>

@@ -1,24 +1,31 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiRequest } from '../lib/api';
 import { useBootstrap, useCategories, useWishlist } from '../hooks/useBootstrap';
 import { HomepageSectionRenderer } from '../components/sections/HomepageSectionRenderer';
 import { SeoHead } from '../components/ui/SeoHead';
 import { useToast } from '../context/ToastContext';
-import { useAuth } from '../context/AuthContext';
 import type { CmsItem, Product } from '../types/commerce';
 
 export const HomePage: React.FC = () => {
   const { data: bootstrap } = useBootstrap();
   const { data: categories = [] } = useCategories();
   const { wishlistIds, toggle } = useWishlist();
-  const { user } = useAuth();
   const { pushToast } = useToast();
 
-  const { data: featuredProducts = [] } = useQuery({
-    queryKey: ['products', 'featured'],
-    queryFn: async () => (await apiRequest<Product[]>('/products?featured=true&per_page=8')).data,
+  const { data: allProducts = [] } = useQuery({
+    queryKey: ['products', 'home-showcase'],
+    queryFn: async () => (await apiRequest<Product[]>('/products?per_page=12')).data,
   });
+
+  const featuredProducts = useMemo(() => {
+    const flagged = allProducts.filter((p) => p.featured);
+    if (flagged.length >= 3 || flagged.length === allProducts.length) {
+      return flagged.slice(0, 8);
+    }
+    const rest = allProducts.filter((p) => !p.featured);
+    return [...flagged, ...rest].slice(0, 8);
+  }, [allProducts]);
 
   const { data: testimonials = [] } = useQuery({
     queryKey: ['cms', 'testimonials'],
@@ -31,12 +38,8 @@ export const HomePage: React.FC = () => {
   });
 
   const handleWishlist = async (pid: number) => {
-    if (!user) {
-      pushToast('Please sign in to save items to your wishlist', 'error');
-      return;
-    }
-    await toggle(pid);
-    pushToast('Updated wishlist');
+    const saved = await toggle(pid);
+    pushToast(saved ? 'Saved to wishlist' : 'Removed from wishlist');
   };
 
   return (
@@ -45,7 +48,7 @@ export const HomePage: React.FC = () => {
         title={bootstrap?.settings?.seo_default_title || 'Ayuntra Nutrition | Clinical Ayurvedic Supplements'}
         description={
           bootstrap?.settings?.seo_default_description ||
-          'Lab-certified KSM-66 Ashwagandha, Himalayan Shilajit Gold, Plant Protein Isolate, and hydration formulas.'
+          'Lab-certified KSM-66 Ashwagandha, Weight Loss Effervescent Tablets, and daily wellness formulas.'
         }
         canonicalPath="/"
       />

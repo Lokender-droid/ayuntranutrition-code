@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Lock, MailCheck, UserCheck } from 'lucide-react';
-import { apiRequest } from '../lib/api';
+import { apiRequest, formatApiError } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { SeoHead } from '../components/ui/SeoHead';
@@ -26,6 +26,10 @@ export const LoginPage: React.FC = () => {
   const { login } = useAuth();
   const { pushToast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const nextPath = searchParams.get('next') || (location.state as { from?: string } | null)?.from || '';
+  const safeNext = nextPath.startsWith('/') && !nextPath.startsWith('//') ? nextPath : '';
   const [busy, setBusy] = useState(false);
   const [forgotOpen, setForgotOpen] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
@@ -79,13 +83,18 @@ export const LoginPage: React.FC = () => {
   });
 
   const onSubmit = async (vals: z.infer<typeof loginSchema>) => {
+    if (busy) return;
     setBusy(true);
     try {
       const user = await login(vals.email, vals.password);
       pushToast(`Welcome back, ${user.name}`);
-      navigate(user.capabilities.includes('ayuntra_access_admin') ? '/admin' : '/account');
+      if (safeNext && (safeNext.startsWith('/admin') ? user.capabilities.includes('ayuntra_access_admin') : true)) {
+        navigate(safeNext, { replace: true });
+      } else {
+        navigate(user.capabilities.includes('ayuntra_access_admin') ? '/admin' : '/account', { replace: true });
+      }
     } catch (err: unknown) {
-      pushToast(err instanceof Error ? err.message : 'Login failed', 'error');
+      pushToast(formatApiError(err, 'Login failed'), 'error');
     } finally {
       setBusy(false);
     }
@@ -98,7 +107,7 @@ export const LoginPage: React.FC = () => {
 
   return (
     <div className="container-page py-12 sm:py-16 max-w-md">
-      <SeoHead title="Sign In | Ayuntra Nutrition" description="Sign in to manage orders, wishlist, or Admin CMS." canonicalPath="/login" />
+      <SeoHead title="Sign In | Ayuntra Nutrition" description="Sign in to manage orders, wishlist, or Admin CMS." canonicalPath="/login" robots="noindex, nofollow" />
       <div className="rounded-3xl border border-[#E2D8C4] bg-white p-6 sm:p-8 shadow-sm space-y-6">
         <div className="text-center space-y-1">
           <Lock className="h-8 w-8 mx-auto text-[#0F241D]" />

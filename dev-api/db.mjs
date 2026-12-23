@@ -268,6 +268,28 @@ export function initDatabase() {
       message TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS revoked_tokens (
+      token_hash TEXT PRIMARY KEY,
+      expires_at INTEGER NOT NULL,
+      revoked_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS webhook_events (
+      event_id TEXT PRIMARY KEY,
+      event_type TEXT NOT NULL,
+      processed_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_products_slug ON products(slug);
+    CREATE INDEX IF NOT EXISTS idx_products_status_deleted ON products(status, deleted_at);
+    CREATE INDEX IF NOT EXISTS idx_orders_user_id ON orders(user_id);
+    CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
+    CREATE INDEX IF NOT EXISTS idx_orders_razorpay_order_id ON orders(razorpay_order_id);
+    CREATE INDEX IF NOT EXISTS idx_order_history_order_id ON order_status_history(order_id);
+    CREATE INDEX IF NOT EXISTS idx_product_reviews_product_id ON product_reviews(product_id);
+    CREATE INDEX IF NOT EXISTS idx_activity_logs_created_at ON activity_logs(created_at);
+    CREATE INDEX IF NOT EXISTS idx_coupons_code ON coupons(code);
   `);
 
   // Safe additive column migrations for existing local SQLite DBs
@@ -306,8 +328,29 @@ function seedIfEmpty() {
     currency: 'INR',
     currency_symbol: '₹',
     announcement_text: 'Free Express Shipping above ₹999 • NABL Lab-Tested Purity • Use code AYUNTRA10 for 10% Off',
-    support_email: 'care@ayuntranutrition.com',
-    support_phone: '+91 80 4568 9210',
+    support_email: 'ayuntranutrition2025@gmail.com',
+    support_phone: '+91 93110 47121',
+    office_address: 'Office No. BH-817-818, 8th Floor,\nPuri Business Hub, Sector 81,\nFaridabad, Haryana - 121004, India',
+    footer_promise_title: 'Your wellness our promise',
+    footer_description:
+      'Discover a smarter approach to nutrition with products designed to complement your fitness journey and support your wellness goals.',
+    footer_closing_line: 'Your Goals. Your Strength. Your Ayuntra.',
+    footer_quick_links_heading: 'Quick Links',
+    footer_policies_heading: 'Services',
+    copyright_text: 'Copyright © 2026 | Ayuntra Nutrition',
+    footer_quick_links: [
+      { id: 'ql-home', label: 'Home', url: '/', is_active: true },
+      { id: 'ql-about', label: 'About', url: '/about', is_active: true },
+      { id: 'ql-products', label: 'Products', url: '/shop', is_active: true },
+      { id: 'ql-contact', label: 'Contact', url: '/contact', is_active: true },
+    ],
+    social_links: [
+      { id: 'soc-youtube', platform: 'youtube', label: 'YouTube', url: 'https://youtube.com', is_active: true },
+      { id: 'soc-facebook', platform: 'facebook', label: 'Facebook', url: 'https://facebook.com', is_active: true },
+      { id: 'soc-instagram', platform: 'instagram', label: 'Instagram', url: 'https://instagram.com', is_active: true },
+      { id: 'soc-threads', platform: 'threads', label: 'Threads', url: 'https://threads.net', is_active: true },
+      { id: 'soc-whatsapp', platform: 'whatsapp', label: 'WhatsApp', url: 'https://wa.me/919311047121', is_active: true },
+    ],
     gst_default_percent: 18,
     cod_enabled: true,
     razorpay_enabled: true,
@@ -863,7 +906,7 @@ function seedIfEmpty() {
     ['privacy-policy', 'Privacy Policy', 'Effective January 2026', '<p>Ayuntra Nutrition respects your privacy and complies with the Digital Personal Data Protection Act (DPDPA), India. We collect only the contact, shipping, and order details required to fulfill your purchases and improve your experience. Payment card and UPI details are processed securely via Razorpay PCI-DSS compliant servers and are never stored on Ayuntra servers.</p>'],
     ['terms', 'Terms & Conditions', 'Governing Storefront Terms', '<p>By accessing ayuntranutrition.com and placing an order, you confirm that you are 18 years or older. Nutritional supplements are not intended to diagnose, treat, cure, or prevent any disease. Consult your physician if pregnant, nursing, or on prescription medication.</p>'],
     ['shipping-policy', 'Shipping Policy', 'Pan-India Express Dispatch', '<p>Orders confirmed before 2:00 PM IST Monday through Saturday ship the same day from our Bengaluru or Gurugram fulfillment hubs. Standard express shipping is ₹79 and complimentary on all orders of ₹999 or more. Cash on Delivery carries a ₹49 verification and courier handling fee.</p>'],
-    ['refund-policy', 'Refund Policy', '14-Day Sealed Guarantee', '<p>If you receive a damaged, leaked, or incorrect item, share a photo within 48 hours of delivery at care@ayuntranutrition.com for an instant free replacement or full refund. Unopened sealed bottles may be returned within 14 days. Online Razorpay refunds settle to your original payment method within 5-7 business days.</p>'],
+    ['refund-policy', 'Refund Policy', '14-Day Sealed Guarantee', '<p>If you receive a damaged, leaked, or incorrect item, share a photo within 48 hours of delivery at ayuntranutrition2025@gmail.com for an instant free replacement or full refund. Unopened sealed bottles may be returned within 14 days. Online Razorpay refunds settle to your original payment method within 5-7 business days.</p>'],
     ['cancellation-policy', 'Cancellation Policy', 'Self-Service & Support Cancellations', '<p>Orders in <strong>Pending</strong> or <strong>Processing</strong> status prior to courier dispatch can be cancelled instantly from your Customer Dashboard with automatic inventory restoration and refund initiation. Once dispatched, orders cannot be cancelled mid-transit.</p>'],
   ];
   pages.forEach(([slug, title, sub, body], idx) => insertCms.run('page_content', slug, title, sub, body, '', '{}', idx + 1, now, now));

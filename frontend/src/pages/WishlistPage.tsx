@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Heart } from 'lucide-react';
@@ -19,34 +19,41 @@ export const WishlistPage: React.FC = () => {
   const { data: allProducts = [] } = useQuery({
     queryKey: ['products-all-wishlist'],
     queryFn: async () => (await apiRequest<Product[]>('/products?per_page=100')).data,
-    enabled: Boolean(user),
   });
 
-  const savedProducts = allProducts.filter((p) => wishlistIds.includes(p.id));
+  const savedProducts = useMemo(
+    () => allProducts.filter((p) => wishlistIds.includes(p.id)),
+    [allProducts, wishlistIds],
+  );
 
   return (
     <div className="container-page py-8 sm:py-12">
       <SeoHead title="Saved Wishlist | Ayuntra Nutrition" description="Your saved Ayuntra Nutrition formulations." canonicalPath="/wishlist" />
       <Breadcrumbs items={[{ label: 'Wishlist' }]} />
-      <h1 className="font-display text-2xl sm:text-4xl font-bold text-[#0F241D] mb-6">Your Wishlist</h1>
-
-      {!user ? (
-        <div className="rounded-2xl border border-[#E2D8C4] bg-white p-10 text-center space-y-3">
-          <Heart className="h-10 w-10 mx-auto text-[#9F5B2A]" />
-          <p className="text-sm sm:text-base text-[#4D5E57]">Sign in to sync your saved formulations across devices.</p>
-          <Link to="/login" className="inline-flex rounded-full bg-[#0F241D] px-6 py-2.5 text-sm font-bold text-white">
-            Sign In
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+        <h1 className="font-display text-2xl sm:text-4xl font-bold text-[#0F241D]">
+          Your Wishlist {savedProducts.length > 0 ? `(${savedProducts.length})` : ''}
+        </h1>
+        {!user && savedProducts.length > 0 && (
+          <Link
+            to="/login"
+            className="text-xs sm:text-sm font-semibold text-[#9F5B2A] hover:underline"
+          >
+            Sign in to sync across devices
           </Link>
-        </div>
-      ) : savedProducts.length === 0 ? (
-        <div className="rounded-2xl border border-[#E2D8C4] bg-white p-10 text-center space-y-3">
-          <p className="text-sm sm:text-base text-[#4D5E57]">Your wishlist is empty.</p>
-          <Link to="/shop" className="inline-flex rounded-full bg-[#0F241D] px-6 py-2.5 text-sm font-bold text-white">
+        )}
+      </div>
+
+      {savedProducts.length === 0 ? (
+        <div className="rounded-3xl border border-[#E2D8C4] bg-white p-10 sm:p-14 text-center space-y-4">
+          <Heart className="h-10 w-10 mx-auto text-[#9F5B2A]/70" />
+          <p className="text-sm sm:text-base text-[#4D5E57]">Your wishlist is currently empty.</p>
+          <Link to="/shop" className="inline-flex rounded-full bg-[#0F241D] px-7 py-3 text-sm font-bold text-white hover:bg-[#193A2F]">
             Explore Formulations
           </Link>
         </div>
       ) : (
-        <div className="grid grid-cols-1 xs:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {savedProducts.map((p) => (
             <ProductCard
               key={p.id}

@@ -6,6 +6,8 @@ import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import { CartProvider } from './context/CartContext';
 import { StoreLayout } from './components/layout/StoreLayout';
+import { ScrollToTop } from './components/ui/ScrollToTop';
+import { SmoothScroll } from './components/ui/SmoothScroll';
 import { HomePage } from './pages/HomePage';
 
 // Route-level code splitting for optimal bundle performance
@@ -25,6 +27,7 @@ const FaqPage = lazy(() => import('./pages/ContentPages').then((m) => ({ default
 const BlogPage = lazy(() => import('./pages/ContentPages').then((m) => ({ default: m.BlogPage })));
 const BlogDetailPage = lazy(() => import('./pages/ContentPages').then((m) => ({ default: m.BlogDetailPage })));
 const PolicyPage = lazy(() => import('./pages/ContentPages').then((m) => ({ default: m.PolicyPage })));
+const DynamicPolicyPage = lazy(() => import('./pages/ContentPages').then((m) => ({ default: m.DynamicPolicyPage })));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
 
 // Lazy-loaded Admin CMS bundle
@@ -42,10 +45,17 @@ const AdminUsersPage = lazy(() => import('./pages/admin/AdminCmsResourcesPage').
 const AdminSettingsPage = lazy(() => import('./pages/admin/AdminCmsResourcesPage').then((m) => ({ default: m.AdminSettingsPage })));
 const AdminLogsPage = lazy(() => import('./pages/admin/AdminCmsResourcesPage').then((m) => ({ default: m.AdminLogsPage })));
 
+import { ApiError } from './lib/api';
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      retry: 1,
+      retry: (failureCount, error) => {
+        if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
+          return false;
+        }
+        return failureCount < 1;
+      },
       refetchOnWindowFocus: false,
     },
   },
@@ -60,10 +70,12 @@ const PageFallback = () => (
 export const App: React.FC = () => (
   <MotionConfig reducedMotion="user">
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <ToastProvider>
+      <ToastProvider>
+        <AuthProvider>
           <CartProvider>
             <BrowserRouter>
+              <SmoothScroll />
+              <ScrollToTop />
               <Suspense fallback={<PageFallback />}>
                 <Routes>
                   {/* Public Storefront */}
@@ -91,6 +103,7 @@ export const App: React.FC = () => (
                     <Route path="/shipping-policy" element={<PolicyPage slug="shipping-policy" />} />
                     <Route path="/refund-policy" element={<PolicyPage slug="refund-policy" />} />
                     <Route path="/cancellation-policy" element={<PolicyPage slug="cancellation-policy" />} />
+                    <Route path="/policies/:slug" element={<DynamicPolicyPage />} />
                     <Route path="*" element={<NotFoundPage />} />
                   </Route>
 
@@ -115,8 +128,8 @@ export const App: React.FC = () => (
               </Suspense>
             </BrowserRouter>
           </CartProvider>
-        </ToastProvider>
-      </AuthProvider>
+        </AuthProvider>
+      </ToastProvider>
     </QueryClientProvider>
   </MotionConfig>
 );

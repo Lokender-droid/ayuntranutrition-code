@@ -43,48 +43,121 @@ export class ApiError extends Error {
   status: number;
   constructor(code: string, message: string, status: number) {
     super(message);
+    this.name = 'ApiError';
     this.code = code;
     this.status = status;
   }
 }
 
+export function formatApiError(err: unknown, fallback = 'Something went wrong. Please try again.'): string {
+  if (err instanceof ApiError) {
+    if (err.code === 'timeout') return 'Request timed out. Please check your connection and try again.';
+    if (err.code === 'network_error') return 'Network connection error. Please check your internet connection.';
+    if (err.status >= 500) return 'Server encountered an unexpected error. Please try again shortly.';
+    return err.message || fallback;
+  }
+  if (err instanceof Error) return err.message || fallback;
+  return fallback;
+}
+
+const DEFAULT_TIMEOUT_MS = 15_000;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
 export async function apiRequest<T>(
   path: string,
-  options: RequestInit = {},
+  options: RequestInit & { timeoutMs?: number; retries?: number } = {},
 ): Promise<{ data: T; meta?: ApiMeta }> {
-  const headers = new Headers(options.headers || {});
-  if (!headers.has('Content-Type') && options.body && !(options.body instanceof FormData)) {
-    headers.set('Content-Type', 'application/json');
-  }
-  const token = getAuthToken();
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
-  if (window.__AYUNTRA_BOOTSTRAP__?.nonce) {
-    headers.set('X-WP-Nonce', window.__AYUNTRA_BOOTSTRAP__.nonce);
-  }
-  headers.set('X-Ayuntra-Cart-Token', getCartToken());
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, retries, ...fetchOptions } = options;
+  const method = (fetchOptions.method || 'GET').toUpperCase();
+  const isSafeRetryable = method === 'GET' || method === 'HEAD';
+  const maxRetries = typeof retries === 'number' ? retries : isSafeRetryable ? 2 : 0;
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-  });
+  let attempt = 0;
+  // eslint-disable-next-line no-constant-condition
+  while (true) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    if (fetchOptions.signal) {
+      if (fetchOptions.signal.aborted) {
+        window.clearTimeout(timer);
+        throw new ApiError('aborted', 'Request was cancelled.', 0);
+      }
+      fetchOptions.signal.addEventListener('abort', () => controller.abort(), { once: true });
+    }
 
-  const contentType = res.headers.get('content-type') || '';
-  if (!contentType.includes('application/json')) {
-    if (!res.ok) throw new ApiError('http_error', `Request failed (${res.status})`, res.status);
-    return { data: (await res.text()) as unknown as T };
-  }
+    const headers = new Headers(fetchOptions.headers || {});
+    if (!headers.has('Content-Type') && fetchOptions.body && !(fetchOptions.body instanceof FormData)) {
+      headers.set('Content-Type', 'application/json');
+    }
+    const token = getAuthToken();
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+    if (window.__AYUNTRA_BOOTSTRAP__?.nonce) {
+      headers.set('X-WP-Nonce', window.__AYUNTRA_BOOTSTRAP__.nonce);
+    }
+    headers.set('X-Ayuntra-Cart-Token', getCartToken());
 
-  const json = await res.json();
-  if (!res.ok || json.success === false) {
-    throw new ApiError(
-      json.error?.code || 'request_failed',
-      json.error?.message || `Request failed (${res.status})`,
-      res.status,
-    );
+    try {
+      const res = await fetch(`${API_BASE}${path}`, {
+        ...fetchOptions,
+        credentials: 'include',
+        headers,
+        signal: controller.signal,
+      });
+      window.clearTimeout(timer);
+
+      if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/register')) {
+        const hadToken = Boolean(getAuthToken());
+        setAuthToken(null);
+        if (hadToken || path === '/auth/me' || path.startsWith('/account/') || path.startsWith('/admin/')) {
+          window.dispatchEvent(new CustomEvent('ayuntra-auth-expired'));
+        }
+      }
+
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        if (!res.ok) {
+          throw new ApiError(res.status >= 500 ? 'server_error' : 'http_error', `Request failed (${res.status})`, res.status);
+        }
+        return { data: (await res.text()) as unknown as T };
+      }
+
+      const json = await res.json();
+      if (!res.ok || json.success === false) {
+        throw new ApiError(
+          json.error?.code || 'request_failed',
+          json.error?.message || `Request failed (${res.status})`,
+          res.status,
+        );
+      }
+      return { data: json.data as T, meta: json.meta as ApiMeta | undefined };
+    } catch (err: unknown) {
+      window.clearTimeout(timer);
+      const normalized =
+        err instanceof ApiError
+          ? err
+          : err instanceof DOMException && err.name === 'AbortError'
+            ? new ApiError('timeout', 'Request timed out. Please try again.', 408)
+            : new ApiError('network_error', err instanceof Error ? err.message : 'Network error', 0);
+
+      const shouldRetry =
+        attempt < maxRetries &&
+        (normalized.code === 'network_error' ||
+          normalized.code === 'timeout' ||
+          normalized.status === 429 ||
+          normalized.status >= 500);
+
+      if (!shouldRetry) {
+        throw normalized;
+      }
+      attempt += 1;
+      await sleep(300 * attempt);
+    }
   }
-  return { data: json.data as T, meta: json.meta as ApiMeta | undefined };
 }
 
 export function formatINR(amount: number): string {
@@ -160,13 +233,10 @@ export function organizeDescriptionHtml(raw?: string | null): string {
       (/^[A-Z0-9][A-Za-z0-9\s,&–—-]+:?$/.test(line) || line.endsWith(':'))
     ) {
       flushList();
-      blocks.push(`<h3><strong>${escapeHtml(line.replace(/:$/, ''))}</strong></h3>`);
+      blocks.push(`<h3>${linkifyUrls(escapeHtml(line.replace(/:$/, '')))}</h3>`);
     } else {
       flushList();
-      let formatted = linkifyUrls(escapeHtml(line));
-      formatted = formatted.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-      formatted = formatted.replace(/\*(.+?)\*/g, '<em>$1</em>');
-      blocks.push(`<p>${formatted}</p>`);
+      blocks.push(`<p>${linkifyUrls(escapeHtml(line))}</p>`);
     }
   }
   flushList();

@@ -10,15 +10,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-final class Ayuntra_Activator {
-    public static function activate(): void {
+final class Ayuntra_Activator
+{
+    public static function activate(): void
+    {
         self::create_tables();
         Ayuntra_Roles::register_roles();
         self::seed_defaults();
         flush_rewrite_rules();
     }
 
-    private static function create_tables(): void {
+    private static function create_tables(): void
+    {
         global $wpdb;
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 
@@ -167,117 +170,198 @@ final class Ayuntra_Activator {
         dbDelta($sql);
     }
 
-    private static function seed_defaults(): void {
+    private static function seed_defaults(): void
+    {
         global $wpdb;
         $now = current_time('mysql');
 
         if (get_option('ayuntra_store_settings') === false) {
             update_option('ayuntra_store_settings', [
-                'brand_name'             => 'Ayuntra Nutrition',
-                'tagline'                => 'Clinical Ayurveda Meets Modern Performance',
-                'currency'               => 'INR',
-                'currency_symbol'        => '₹',
-                'announcement_text'      => 'Free Express Shipping above ₹999 • Third-Party Lab Tested • Use AYUNTRA10 for 10% Off',
-                'support_email'          => 'care@ayuntranutrition.com',
-                'support_phone'          => '+91 80 4568 9210',
-                'gst_default_percent'    => 18,
-                'cod_enabled'            => true,
-                'razorpay_enabled'       => true,
-                'razorpay_key_id'        => '',
-                'seo_default_title'      => 'Ayuntra Nutrition | Clinical Ayurvedic Supplements & Clean Performance',
-                'seo_default_description'=> 'Lab-certified KSM-66 Ashwagandha, Himalayan Shilajit Gold, Plant Protein Isolate, and hydration formulas crafted in GMP-certified Indian facilities.',
+                'brand_name' => 'Ayuntra Nutrition',
+                'tagline' => 'Clinical Ayurveda Meets Modern Performance',
+                'currency' => 'INR',
+                'currency_symbol' => '₹',
+                'announcement_text' => 'Free Express Shipping above ₹999 • Third-Party Lab Tested • Use AYUNTRA10 for 10% Off',
+                'support_email' => 'ayuntranutrition2025@gmail.com',
+                'support_phone' => '+91 93110 47121',
+                'office_address' => "Office No. BH-817-818, 8th Floor,\nPuri Business Hub, Sector 81,\nFaridabad, Haryana - 121004, India",
+                'footer_promise_title' => 'Your wellness our promise',
+                'footer_description' => 'Discover a smarter approach to nutrition with products designed to complement your fitness journey and support your wellness goals.',
+                'footer_closing_line' => 'Your Goals. Your Strength. Your Ayuntra.',
+                'footer_quick_links_heading' => 'Quick Links',
+                'footer_policies_heading' => 'Services',
+                'copyright_text' => 'Copyright © 2026 | Ayuntra Nutrition',
+                'footer_quick_links' => [
+                    ['id' => 'ql-home', 'label' => 'Home', 'url' => '/', 'is_active' => true],
+                    ['id' => 'ql-about', 'label' => 'About', 'url' => '/about', 'is_active' => true],
+                    ['id' => 'ql-products', 'label' => 'Products', 'url' => '/shop', 'is_active' => true],
+                    ['id' => 'ql-contact', 'label' => 'Contact', 'url' => '/contact', 'is_active' => true],
+                ],
+                'social_links' => [
+                    ['id' => 'soc-youtube', 'platform' => 'youtube', 'label' => 'YouTube', 'url' => 'https://youtube.com', 'is_active' => true],
+                    ['id' => 'soc-facebook', 'platform' => 'facebook', 'label' => 'Facebook', 'url' => 'https://facebook.com', 'is_active' => true],
+                    ['id' => 'soc-instagram', 'platform' => 'instagram', 'label' => 'Instagram', 'url' => 'https://instagram.com', 'is_active' => true],
+                    ['id' => 'soc-threads', 'platform' => 'threads', 'label' => 'Threads', 'url' => 'https://threads.net', 'is_active' => true],
+                    ['id' => 'soc-whatsapp', 'platform' => 'whatsapp', 'label' => 'WhatsApp', 'url' => 'https://wa.me/919311047121', 'is_active' => true],
+                ],
+                'gst_default_percent' => 18,
+                'cod_enabled' => true,
+                'razorpay_enabled' => true,
+                'razorpay_key_id' => '',
+                'seo_default_title' => 'Ayuntra Nutrition | Clinical Ayurvedic Supplements & Clean Performance',
+                'seo_default_description' => 'Lab-certified KSM-66 Ashwagandha, Himalayan Shilajit Gold, Plant Protein Isolate, and hydration formulas crafted in GMP-certified Indian facilities.',
             ]);
         }
 
         $ship_table = "{$wpdb->prefix}ayuntra_shipping_rules";
         if ((int) $wpdb->get_var("SELECT COUNT(*) FROM {$ship_table}") === 0) {
             $wpdb->insert($ship_table, [
-                'name'                    => 'Standard Pan-India Express',
-                'country_code'            => 'IN',
-                'state_codes'             => '*',
-                'min_order_amount'        => 0.00,
-                'flat_rate'               => 79.00,
+                'name' => 'Standard Pan-India Express',
+                'country_code' => 'IN',
+                'state_codes' => '*',
+                'min_order_amount' => 0.00,
+                'flat_rate' => 79.00,
                 'free_shipping_threshold' => 999.00,
-                'cod_available'           => 1,
-                'cod_fee'                 => 49.00,
-                'estimated_days'          => '2-4 business days',
-                'is_active'               => 1,
-                'created_at'              => $now,
-                'updated_at'              => $now,
+                'cod_available' => 1,
+                'cod_fee' => 49.00,
+                'estimated_days' => '2-4 business days',
+                'is_active' => 1,
+                'created_at' => $now,
+                'updated_at' => $now,
             ]);
         }
 
         $sections_table = "{$wpdb->prefix}ayuntra_homepage_sections";
         if ((int) $wpdb->get_var("SELECT COUNT(*) FROM {$sections_table}") === 0) {
             $default_sections = [
-                ['hero_banner', 'Hero Banner', 1, [
-                    'badge' => 'CLINICAL AYURVEDA • GMP CERTIFIED',
-                    'heading' => 'Rooted in Rigor. Formulated for Daily Peak.',
-                    'description' => 'Bioavailable adaptogens, fermented plant protein, and trace-mineral vitality — every batch third-party tested for potency and heavy-metal purity.',
-                    'cta_primary_label' => 'Shop Formulations',
-                    'cta_primary_url' => '/shop',
-                    'cta_secondary_label' => 'Explore Lab Standards',
-                    'cta_secondary_url' => '/about',
-                    'background_color' => '#0F241D',
-                    'layout_variant' => 'split-editorial',
-                ]],
-                ['category_grid', 'Shop by Health Goal', 2, [
-                    'heading' => 'Targeted Daily Protocols',
-                    'description' => 'Choose clinical-grade botanicals and clean macros tailored to your biology.',
-                    'background_color' => '#F7F4EE',
-                    'layout_variant' => 'grid-6',
-                ]],
-                ['featured_products', 'Bestselling Formulations', 3, [
-                    'heading' => 'Most Trusted Rituals',
-                    'description' => 'Standardized extracts with zero proprietary blends and transparent COAs.',
-                    'background_color' => '#FFFFFF',
-                    'layout_variant' => 'grid-4',
-                ]],
-                ['clinical_story', 'The Ayuntra Standard', 4, [
-                    'heading' => '5,000 Years of Tradition, Verified by Mass Spectrometry',
-                    'description' => 'Every raw botanical is cold-extracted and assayed at NABL-accredited labs before encapsulation.',
-                    'background_color' => '#142A22',
-                    'layout_variant' => 'bento-metrics',
-                ]],
-                ['testimonials', 'Verified Community Voices', 5, [
-                    'heading' => 'Real Outcomes. Zero Hype.',
-                    'description' => 'Trusted by marathoners, founders, and nutrition practitioners across India.',
-                    'background_color' => '#F7F4EE',
-                    'layout_variant' => 'carousel-cards',
-                ]],
-                ['faq_block', 'Clinical & Shipping FAQs', 6, [
-                    'heading' => 'Questions Answered Transparently',
-                    'description' => 'Everything you need to know about dosing, lab testing, and delivery.',
-                    'background_color' => '#FFFFFF',
-                    'layout_variant' => 'accordion',
-                ]],
-                ['newsletter', 'Weekly Longevity Dispatch', 7, [
-                    'heading' => 'Join 28,000+ Readers on Clinical Nutrition',
-                    'description' => 'Receive protocol guides, batch transparency notes, and 10% off your first ritual.',
-                    'background_color' => '#0F241D',
-                    'layout_variant' => 'centered-card',
-                ]],
+                [
+                    'hero_banner',
+                    'Hero Banner',
+                    1,
+                    [
+                        'badge' => 'CLINICAL AYURVEDA • GMP CERTIFIED',
+                        'heading' => 'Rooted in Rigor. Formulated for Daily Peak.',
+                        'description' => 'Bioavailable adaptogens, fermented plant protein, and trace-mineral vitality — every batch third-party tested for potency and heavy-metal purity.',
+                        'cta_primary_label' => 'Shop Formulations',
+                        'cta_primary_url' => '/shop',
+                        'cta_secondary_label' => 'Explore Lab Standards',
+                        'cta_secondary_url' => '/about',
+                        'background_color' => '#0F241D',
+                        'layout_variant' => 'split-editorial',
+                    ]
+                ],
+                [
+                    'category_grid',
+                    'Shop by Health Goal',
+                    2,
+                    [
+                        'heading' => 'Targeted Daily Protocols',
+                        'description' => 'Choose clinical-grade botanicals and clean macros tailored to your biology.',
+                        'background_color' => '#F7F4EE',
+                        'layout_variant' => 'grid-6',
+                    ]
+                ],
+                [
+                    'featured_products',
+                    'Bestselling Formulations',
+                    3,
+                    [
+                        'heading' => 'Most Trusted Rituals',
+                        'description' => 'Standardized extracts with zero proprietary blends and transparent COAs.',
+                        'background_color' => '#FFFFFF',
+                        'layout_variant' => 'grid-4',
+                    ]
+                ],
+                [
+                    'clinical_story',
+                    'The Ayuntra Standard',
+                    4,
+                    [
+                        'heading' => '5,000 Years of Tradition, Verified by Mass Spectrometry',
+                        'description' => 'Every raw botanical is cold-extracted and assayed at NABL-accredited labs before encapsulation.',
+                        'background_color' => '#142A22',
+                        'layout_variant' => 'bento-metrics',
+                    ]
+                ],
+                [
+                    'testimonials',
+                    'Verified Community Voices',
+                    5,
+                    [
+                        'heading' => 'Real Outcomes. Zero Hype.',
+                        'description' => 'Trusted by marathoners, founders, and nutrition practitioners across India.',
+                        'background_color' => '#F7F4EE',
+                        'layout_variant' => 'carousel-cards',
+                    ]
+                ],
+                [
+                    'faq_block',
+                    'Clinical & Shipping FAQs',
+                    6,
+                    [
+                        'heading' => 'Questions Answered Transparently',
+                        'description' => 'Everything you need to know about dosing, lab testing, and delivery.',
+                        'background_color' => '#FFFFFF',
+                        'layout_variant' => 'accordion',
+                    ]
+                ],
+                [
+                    'newsletter',
+                    'Weekly Longevity Dispatch',
+                    7,
+                    [
+                        'heading' => 'Join 28,000+ Readers on Clinical Nutrition',
+                        'description' => 'Receive protocol guides, batch transparency notes, and 10% off your first ritual.',
+                        'background_color' => '#0F241D',
+                        'layout_variant' => 'centered-card',
+                    ]
+                ],
             ];
 
             $responsive_default = wp_json_encode([
-                'mobile'  => ['paddingY' => '48px', 'columns' => 1, 'visible' => true],
-                'tablet'  => ['paddingY' => '64px', 'columns' => 2, 'visible' => true],
+                'mobile' => ['paddingY' => '48px', 'columns' => 1, 'visible' => true],
+                'tablet' => ['paddingY' => '64px', 'columns' => 2, 'visible' => true],
                 'desktop' => ['paddingY' => '88px', 'columns' => 4, 'visible' => true],
             ]);
 
             foreach ($default_sections as [$key, $title, $order, $content]) {
                 $content_json = wp_json_encode($content);
                 $wpdb->insert($sections_table, [
-                    'section_key'             => $key,
-                    'title'                   => $title,
-                    'sort_order'              => $order,
-                    'status'                  => 'published',
-                    'is_enabled'              => 1,
-                    'content_json'            => $content_json,
-                    'responsive_json'         => $responsive_default,
+                    'section_key' => $key,
+                    'title' => $title,
+                    'sort_order' => $order,
+                    'status' => 'published',
+                    'is_enabled' => 1,
+                    'content_json' => $content_json,
+                    'responsive_json' => $responsive_default,
                     'published_snapshot_json' => $content_json,
-                    'created_at'              => $now,
-                    'updated_at'              => $now,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+            }
+        }
+        $cms_table = "{$wpdb->prefix}ayuntra_cms_items";
+        if ((int) $wpdb->get_var("SELECT COUNT(*) FROM {$cms_table} WHERE item_type = 'page_content'") === 0) {
+            $default_pages = [
+                ['privacy-policy', 'Privacy Policy', 'Effective 2026', '<p>Ayuntra Nutrition respects your privacy and handles personal data in compliance with the Digital Personal Data Protection Act (DPDPA), India.</p>', 1],
+                ['terms', 'Terms & Conditions', 'Storefront Terms', '<p>By accessing and purchasing from Ayuntra Nutrition, you agree to these terms governing orders, supplements usage, and website access.</p>', 2],
+                ['shipping-policy', 'Shipping Policy', 'Pan-India Express Dispatch', '<p>Orders confirmed before 2:00 PM IST ship the same business day across India.</p>', 3],
+                ['refund-policy', 'Refund Policy', '14-Day Sealed Guarantee', '<p>Damaged or defective orders are replaced free of cost; sealed items may be returned within 14 days.</p>', 4],
+                ['cancellation-policy', 'Cancellation Policy', 'Pre-Dispatch Cancellations', '<p>Orders can be cancelled before courier dispatch from your Customer Dashboard with full refund.</p>', 5],
+            ];
+            foreach ($default_pages as [$p_slug, $p_title, $p_sub, $p_body, $p_order]) {
+                $wpdb->insert($cms_table, [
+                    'item_type' => 'page_content',
+                    'slug' => $p_slug,
+                    'title' => $p_title,
+                    'subtitle' => $p_sub,
+                    'body' => $p_body,
+                    'media_url' => '',
+                    'meta_json' => '{}',
+                    'sort_order' => $p_order,
+                    'is_active' => 1,
+                    'created_at' => $now,
+                    'updated_at' => $now,
                 ]);
             }
         }

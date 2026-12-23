@@ -30,7 +30,7 @@ import type { Product, ProductReview } from '../types/commerce';
 
 export const ProductDetailPage: React.FC = () => {
   const { slug } = useParams();
-  const { addItem } = useCart();
+  const { addItem, loading: cartBusy } = useCart();
   const { user } = useAuth();
   const { wishlistIds, toggle } = useWishlist();
   const { pushToast } = useToast();
@@ -51,6 +51,11 @@ export const ProductDetailPage: React.FC = () => {
     queryKey: ['product', slug],
     queryFn: async () => (await apiRequest<Product>(`/products/${slug}`)).data,
   });
+
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('ayuntra-scroll-reset'));
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+  }, [slug]);
 
   useEffect(() => {
     if (product?.variants?.length) {
@@ -101,9 +106,10 @@ export const ProductDetailPage: React.FC = () => {
   if (galleryImages.length === 0) {
     galleryImages.push('/images/prod-ashwagandha.svg');
   }
-  const activeStockQty = activeVariant ? activeVariant.stock_qty : product.stock_quantity;
+  const activeStockQty = activeVariant ? Math.min(product.stock_quantity, activeVariant.stock_qty) : product.stock_quantity;
+  const maxSelectableQty = Math.max(1, Math.min(10, activeStockQty || 1));
   const isAvailable = activeVariant
-    ? activeVariant.in_stock && activeVariant.stock_qty > 0
+    ? product.in_stock && activeVariant.in_stock && activeVariant.stock_qty > 0
     : product.in_stock && product.stock_quantity > 0;
   const activeAddons = (product.addons || []).filter((a) => a.is_active !== false);
   const addonsUnitExtra = activeAddons
@@ -156,12 +162,8 @@ export const ProductDetailPage: React.FC = () => {
   };
 
   const handleWishlist = async () => {
-    if (!user) {
-      pushToast('Sign in to save to wishlist', 'error');
-      return;
-    }
-    await toggle(product.id);
-    pushToast(isWishlisted ? 'Removed from wishlist' : 'Saved to wishlist');
+    const saved = await toggle(product.id);
+    pushToast(saved ? 'Saved to wishlist' : 'Removed from wishlist');
   };
 
   return (
@@ -170,17 +172,34 @@ export const ProductDetailPage: React.FC = () => {
         title={product.seo_title || `${product.name} | Ayuntra Nutrition`}
         description={product.seo_description || product.short_description}
         canonicalPath={`/product/${product.slug}`}
+        image={galleryImages[0]}
+        ogType="product"
         jsonLd={{
           '@context': 'https://schema.org',
           '@type': 'Product',
           name: product.name,
+          image: galleryImages,
           description: product.short_description,
           sku: activeVariant?.sku || product.sku,
+          brand: {
+            '@type': 'Brand',
+            name: 'Ayuntra Nutrition',
+          },
+          ...(product.review_count > 0
+            ? {
+                aggregateRating: {
+                  '@type': 'AggregateRating',
+                  ratingValue: Number(product.rating.toFixed(1)),
+                  reviewCount: product.review_count,
+                },
+              }
+            : {}),
           offers: {
             '@type': 'Offer',
+            url: typeof window !== 'undefined' ? `${window.location.origin}/product/${product.slug}` : undefined,
             priceCurrency: 'INR',
             price: String(activePrice),
-            availability: product.in_stock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+            availability: isAvailable ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
           },
         }}
       />
@@ -213,9 +232,8 @@ export const ProductDetailPage: React.FC = () => {
                   key={`${img}-${i}`}
                   type="button"
                   onClick={() => setActiveImg(i)}
-                  className={`aspect-square rounded-xl overflow-hidden border-2 cursor-pointer transition-all ${
-                    i === activeImg ? 'border-[#0F241D] ring-1 ring-[#0F241D]' : 'border-[#E2D8C4] opacity-75 hover:opacity-100'
-                  }`}
+                  className={`aspect-square rounded-xl overflow-hidden border-2 cursor-pointer transition-all ${i === activeImg ? 'border-[#0F241D] ring-1 ring-[#0F241D]' : 'border-[#E2D8C4] opacity-75 hover:opacity-100'
+                    }`}
                 >
                   <img src={img} alt={`${product.name} view ${i + 1}`} className="h-full w-full object-cover" />
                 </button>
@@ -279,18 +297,20 @@ export const ProductDetailPage: React.FC = () => {
                       disabled={variantOos}
                       onClick={() => {
                         setSelectedVariantId(v.id);
+                        setQty((prev) => Math.min(prev, Math.max(1, Math.min(10, v.stock_qty))));
                         if (v.image_url) {
                           const vIdx = galleryImages.indexOf(v.image_url);
-                          if (vIdx >= 0) setActiveImg(vIdx);
+                          setActiveImg(vIdx >= 0 ? vIdx : 0);
+                        } else {
+                          setActiveImg(0);
                         }
                       }}
-                      className={`min-h-[44px] rounded-xl border px-4 py-2 text-left text-xs sm:text-sm font-semibold transition-all ${
-                        variantOos
-                          ? 'border-[#E2D8C4] bg-[#F4EFE6] text-[#4D5E57]/60 opacity-60 cursor-not-allowed line-through'
-                          : selectedVariantId === v.id
-                            ? 'border-[#0F241D] bg-[#0F241D] text-white cursor-pointer'
-                            : 'border-[#D4CBB8] bg-white text-[#111D18] hover:border-[#0F241D] cursor-pointer'
-                      }`}
+                      className={`min-h-[44px] rounded-xl border px-4 py-2 text-left text-xs sm:text-sm font-semibold transition-all ${variantOos
+                        ? 'border-[#E2D8C4] bg-[#F4EFE6] text-[#4D5E57]/60 opacity-60 cursor-not-allowed line-through'
+                        : selectedVariantId === v.id
+                          ? 'border-[#0F241D] bg-[#0F241D] text-white cursor-pointer'
+                          : 'border-[#D4CBB8] bg-white text-[#111D18] hover:border-[#0F241D] cursor-pointer'
+                        }`}
                     >
                       <div>{v.label}</div>
                       <div className="text-[11px] opacity-80">
@@ -313,9 +333,8 @@ export const ProductDetailPage: React.FC = () => {
                   return (
                     <label
                       key={addon.id}
-                      className={`flex items-center justify-between gap-3 rounded-xl border p-3 cursor-pointer transition-all ${
-                        checked ? 'border-[#0F241D] bg-[#0F241D]/5' : 'border-[#D4CBB8] bg-white hover:border-[#0F241D]/50'
-                      }`}
+                      className={`flex items-center justify-between gap-3 rounded-xl border p-3 cursor-pointer transition-all ${checked ? 'border-[#0F241D] bg-[#0F241D]/5' : 'border-[#D4CBB8] bg-white hover:border-[#0F241D]/50'
+                        }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <input
@@ -360,9 +379,10 @@ export const ProductDetailPage: React.FC = () => {
               <span className="px-4 text-sm font-bold">{qty}</span>
               <button
                 type="button"
-                onClick={() => setQty((q) => Math.min(10, q + 1))}
+                disabled={!isAvailable || qty >= maxSelectableQty}
+                onClick={() => setQty((q) => Math.min(maxSelectableQty, q + 1))}
                 aria-label="Increase quantity"
-                className="min-h-[46px] w-11 inline-flex items-center justify-center rounded-r-full hover:bg-[#EFE7D8] cursor-pointer"
+                className="min-h-[46px] w-11 inline-flex items-center justify-center rounded-r-full hover:bg-[#EFE7D8] cursor-pointer disabled:opacity-40"
               >
                 <Plus className="h-4 w-4" />
               </button>
@@ -370,12 +390,12 @@ export const ProductDetailPage: React.FC = () => {
 
             <button
               type="button"
-              disabled={!isAvailable}
+              disabled={!isAvailable || cartBusy}
               onClick={() => addItem(product.id, selectedVariantId, qty, selectedAddonIds)}
               className="min-h-[48px] flex-1 inline-flex items-center justify-center gap-2 rounded-full bg-[#0F241D] px-6 text-sm font-bold text-[#FBF9F5] hover:bg-[#18352B] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
             >
               <ShoppingBag className="h-4 w-4 text-[#E5BA68]" />
-              <span>{isAvailable ? `Add to Bag — ${formatINR(activePrice * qty)}` : 'Out of Stock'}</span>
+              <span>{isAvailable ? (cartBusy ? 'Updating Bag...' : `Add to Bag — ${formatINR(activePrice * qty)}`) : 'Out of Stock'}</span>
             </button>
 
             <button
@@ -515,11 +535,10 @@ export const ProductDetailPage: React.FC = () => {
                           key={t.id}
                           type="button"
                           onClick={() => setScienceTabIdx((prev) => ({ ...prev, [sec.id]: tIdx }))}
-                          className={`min-h-[34px] rounded-full px-4 text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors ${
-                            tIdx === activeIdx
-                              ? 'bg-[#0F241D] text-white'
-                              : 'border border-[#D4CBB8] bg-white text-[#0F241D] hover:bg-[#EFE7D8]'
-                          }`}
+                          className={`min-h-[34px] rounded-full px-4 text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors ${tIdx === activeIdx
+                            ? 'bg-[#0F241D] text-white'
+                            : 'border border-[#D4CBB8] bg-white text-[#0F241D] hover:bg-[#EFE7D8]'
+                            }`}
                         >
                           {t.label}
                         </button>
@@ -555,11 +574,10 @@ export const ProductDetailPage: React.FC = () => {
                           return (
                             <div
                               key={sIdx}
-                              className={`rounded-2xl p-5 flex flex-col justify-between min-h-[140px] ${
-                                isDark
-                                  ? 'bg-[#0F241D] text-white'
-                                  : 'bg-[#F4EFE6]/70 border border-[#E2D8C4] text-[#0F241D]'
-                              }`}
+                              className={`rounded-2xl p-5 flex flex-col justify-between min-h-[140px] ${isDark
+                                ? 'bg-[#0F241D] text-white'
+                                : 'bg-[#F4EFE6]/70 border border-[#E2D8C4] text-[#0F241D]'
+                                }`}
                             >
                               <div className="font-display text-3xl sm:text-4xl font-bold">{st.value}</div>
                               <p className={`text-xs sm:text-sm mt-3 leading-snug ${isDark ? 'text-[#E2EAE6]' : 'text-[#4D5E57]'}`}>
@@ -647,11 +665,10 @@ export const ProductDetailPage: React.FC = () => {
                       viewport={{ once: true, amount: 0.2 }}
                       transition={{ duration: 0.4, delay: Math.min(idx * 0.06, 0.3) }}
                       whileHover={isOpen ? undefined : { y: -2 }}
-                      className={`group rounded-2xl border backdrop-blur-xs transition-all duration-300 ${
-                        isOpen
-                          ? 'border-[#0F241D] bg-white shadow-[0_14px_34px_-14px_rgba(15,36,29,0.22)] ring-1 ring-[#0F241D]/10'
-                          : 'border-[#E2D8C4] bg-white/80 hover:bg-white hover:border-[#C9933B]/70 hover:shadow-md'
-                      }`}
+                      className={`group rounded-2xl border backdrop-blur-xs transition-all duration-300 ${isOpen
+                        ? 'border-[#0F241D] bg-white shadow-[0_14px_34px_-14px_rgba(15,36,29,0.22)] ring-1 ring-[#0F241D]/10'
+                        : 'border-[#E2D8C4] bg-white/80 hover:bg-white hover:border-[#C9933B]/70 hover:shadow-md'
+                        }`}
                     >
                       <button
                         type="button"
@@ -661,18 +678,16 @@ export const ProductDetailPage: React.FC = () => {
                       >
                         <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
                           <span
-                            className={`h-9 w-9 rounded-xl text-xs font-bold inline-flex items-center justify-center shrink-0 transition-all duration-300 ${
-                              isOpen
-                                ? 'bg-[#0F241D] text-[#E5BA68] shadow-xs scale-105'
-                                : 'bg-[#EFE7D8] text-[#0F241D] group-hover:bg-[#E5BA68]/25'
-                            }`}
+                            className={`h-9 w-9 rounded-xl text-xs font-bold inline-flex items-center justify-center shrink-0 transition-all duration-300 ${isOpen
+                              ? 'bg-[#0F241D] text-[#E5BA68] shadow-xs scale-105'
+                              : 'bg-[#EFE7D8] text-[#0F241D] group-hover:bg-[#E5BA68]/25'
+                              }`}
                           >
                             {String(idx + 1).padStart(2, '0')}
                           </span>
                           <span
-                            className={`font-display text-sm sm:text-lg font-semibold leading-snug transition-colors ${
-                              isOpen ? 'text-[#0F241D]' : 'text-[#111D18] group-hover:text-[#0F241D]'
-                            }`}
+                            className={`font-display text-sm sm:text-lg font-semibold leading-snug transition-colors ${isOpen ? 'text-[#0F241D]' : 'text-[#111D18] group-hover:text-[#0F241D]'
+                              }`}
                           >
                             {faq.question}
                           </span>
@@ -680,11 +695,10 @@ export const ProductDetailPage: React.FC = () => {
                         <motion.span
                           animate={{ rotate: isOpen ? 45 : 0 }}
                           transition={{ type: 'spring', stiffness: 320, damping: 24 }}
-                          className={`h-9 w-9 rounded-full inline-flex items-center justify-center shrink-0 transition-colors duration-300 ${
-                            isOpen
-                              ? 'bg-[#C9933B] text-[#0F241D] shadow-xs'
-                              : 'bg-[#FBF9F5] border border-[#D4CBB8] text-[#0F241D] group-hover:border-[#0F241D]'
-                          }`}
+                          className={`h-9 w-9 rounded-full inline-flex items-center justify-center shrink-0 transition-colors duration-300 ${isOpen
+                            ? 'bg-[#C9933B] text-[#0F241D] shadow-xs'
+                            : 'bg-[#FBF9F5] border border-[#D4CBB8] text-[#0F241D] group-hover:border-[#0F241D]'
+                            }`}
                         >
                           <Plus className="h-4 w-4" />
                         </motion.span>
@@ -836,8 +850,8 @@ export const ProductDetailPage: React.FC = () => {
                 product={rel}
                 isWishlisted={wishlistIds.includes(rel.id)}
                 onToggleWishlist={async (id) => {
-                  if (!user) return pushToast('Sign in to save to wishlist', 'error');
-                  await toggle(id);
+                  const saved = await toggle(id);
+                  pushToast(saved ? 'Saved to wishlist' : 'Removed from wishlist');
                 }}
               />
             ))}
@@ -853,12 +867,12 @@ export const ProductDetailPage: React.FC = () => {
         </div>
         <button
           type="button"
-          disabled={!isAvailable}
+          disabled={!isAvailable || cartBusy}
           onClick={() => addItem(product.id, selectedVariantId, qty, selectedAddonIds)}
           className="min-h-[44px] shrink-0 inline-flex items-center justify-center gap-2 rounded-full bg-[#0F241D] px-5 text-xs font-bold text-white disabled:opacity-40 cursor-pointer"
         >
           <ShoppingBag className="h-4 w-4 text-[#E5BA68]" />
-          <span>{isAvailable ? 'Add to Bag' : 'Out of Stock'}</span>
+          <span>{isAvailable ? (cartBusy ? 'Adding...' : 'Add to Bag') : 'Out of Stock'}</span>
         </button>
       </div>
     </div>

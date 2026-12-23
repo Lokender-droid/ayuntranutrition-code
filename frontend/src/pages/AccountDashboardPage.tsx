@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CreditCard, FileText, KeyRound, LogOut, MapPin, Package, Printer, Shield, User as UserIcon } from 'lucide-react';
 import { apiRequest, formatINR } from '../lib/api';
@@ -14,6 +14,7 @@ export const AccountDashboardPage: React.FC = () => {
   const { user, loading, logout, refreshUser, hasCapability } = useAuth();
   const { pushToast } = useToast();
   const qc = useQueryClient();
+  const location = useLocation();
 
   const [name, setName] = useState(user?.name || '');
   const [phone, setPhone] = useState(user?.phone || '');
@@ -55,7 +56,7 @@ export const AccountDashboardPage: React.FC = () => {
   });
 
   if (loading) return <div className="container-page py-16">Loading account...</div>;
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname)}`} replace />;
 
   const saveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -154,7 +155,7 @@ export const AccountDashboardPage: React.FC = () => {
 
   return (
     <div className="container-page py-8 sm:py-12">
-      <SeoHead title="Customer Dashboard | Ayuntra Nutrition" description="Manage your profile and orders." canonicalPath="/account" />
+      <SeoHead title="Customer Dashboard | Ayuntra Nutrition" description="Manage your profile and orders." canonicalPath="/account" robots="noindex, nofollow" />
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
         <div>
           <h1 className="font-display text-2xl sm:text-4xl font-bold text-[#0F241D]">Welcome, {user.name}</h1>

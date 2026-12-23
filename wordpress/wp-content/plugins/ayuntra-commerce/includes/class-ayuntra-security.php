@@ -93,6 +93,13 @@ final class Ayuntra_Security {
             return ['valid' => false, 'message' => 'File exceeds maximum 25 MB limit.'];
         }
 
+        $orig_name = strtolower((string) ($file['name'] ?? ''));
+        foreach (['.php', '.phtml', '.phar', '.js', '.mjs', '.html', '.htm', '.exe', '.sh'] as $bad_ext) {
+            if (str_ends_with($orig_name, $bad_ext) || str_contains($orig_name, $bad_ext . '.')) {
+                return ['valid' => false, 'message' => 'Executable or script files are strictly forbidden.'];
+            }
+        }
+
         $allowed_mimes = [
             'jpg|jpeg|jpe' => 'image/jpeg',
             'png'          => 'image/png',
@@ -106,6 +113,17 @@ final class Ayuntra_Security {
         $checked = wp_check_filetype_and_ext($file['tmp_name'], $file['name'] ?? '', $allowed_mimes);
         if (empty($checked['ext']) || empty($checked['type'])) {
             return ['valid' => false, 'message' => 'Unsupported file format. Allowed: JPG, PNG, WebP, AVIF, SVG, MP4, WebM, OGG.'];
+        }
+
+        if ($checked['ext'] === 'svg' || $checked['type'] === 'image/svg+xml') {
+            $svg = @file_get_contents($file['tmp_name']);
+            if ($svg !== false) {
+                $clean = preg_replace('/<script[\s\S]*?>[\s\S]*?<\/script>/i', '', $svg);
+                $clean = preg_replace('/<foreignObject[\s\S]*?>[\s\S]*?<\/foreignObject>/i', '', (string) $clean);
+                $clean = preg_replace('/\son\w+\s*=\s*(["\']).*?\1/i', '', (string) $clean);
+                $clean = preg_replace('/javascript:/i', '', (string) $clean);
+                @file_put_contents($file['tmp_name'], (string) $clean);
+            }
         }
 
         if (function_exists('finfo_open')) {

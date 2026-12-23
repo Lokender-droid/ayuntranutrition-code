@@ -38,6 +38,11 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
             'callback'            => fn() => $this->list_public_cms('testimonial'),
             'permission_callback' => '__return_true',
         ]);
+        register_rest_route($this->namespace, '/cms/pages', [
+            'methods'             => WP_REST_Server::READABLE,
+            'callback'            => fn() => $this->list_public_cms('page_content'),
+            'permission_callback' => '__return_true',
+        ]);
         register_rest_route($this->namespace, '/cms/pages/(?P<slug>[a-zA-Z0-9\-_]+)', [
             'methods'             => WP_REST_Server::READABLE,
             'callback'            => [$this, 'get_policy_page'],
@@ -313,9 +318,41 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
         ]);
     }
 
+    private function with_footer_defaults(array $settings): array {
+        $defaults = [
+            'footer_logo_url'            => '',
+            'office_address'             => "Office No. BH-817-818, 8th Floor,\nPuri Business Hub, Sector 81,\nFaridabad, Haryana - 121004, India",
+            'footer_promise_title'       => 'Your wellness our promise',
+            'footer_description'         => 'Discover a smarter approach to nutrition with products designed to complement your fitness journey and support your wellness goals.',
+            'footer_closing_line'        => 'Your Goals. Your Strength. Your Ayuntra.',
+            'footer_quick_links_heading' => 'Quick Links',
+            'footer_policies_heading'    => 'Services',
+            'copyright_text'             => 'Copyright © 2026 | Ayuntra Nutrition',
+            'footer_quick_links'         => [
+                ['id' => 'ql-home', 'label' => 'Home', 'url' => '/', 'is_active' => true],
+                ['id' => 'ql-about', 'label' => 'About', 'url' => '/about', 'is_active' => true],
+                ['id' => 'ql-products', 'label' => 'Products', 'url' => '/shop', 'is_active' => true],
+                ['id' => 'ql-contact', 'label' => 'Contact', 'url' => '/contact', 'is_active' => true],
+            ],
+            'social_links'               => [
+                ['id' => 'soc-youtube', 'platform' => 'youtube', 'label' => 'YouTube', 'url' => 'https://youtube.com', 'is_active' => true],
+                ['id' => 'soc-facebook', 'platform' => 'facebook', 'label' => 'Facebook', 'url' => 'https://facebook.com', 'is_active' => true],
+                ['id' => 'soc-instagram', 'platform' => 'instagram', 'label' => 'Instagram', 'url' => 'https://instagram.com', 'is_active' => true],
+                ['id' => 'soc-threads', 'platform' => 'threads', 'label' => 'Threads', 'url' => 'https://threads.net', 'is_active' => true],
+                ['id' => 'soc-whatsapp', 'platform' => 'whatsapp', 'label' => 'WhatsApp', 'url' => 'https://wa.me/919311047121', 'is_active' => true],
+            ],
+        ];
+        foreach ($defaults as $k => $v) {
+            if (!array_key_exists($k, $settings)) {
+                $settings[$k] = $v;
+            }
+        }
+        return $settings;
+    }
+
     public function get_bootstrap(): WP_REST_Response {
         global $wpdb;
-        $settings = (array) get_option('ayuntra_store_settings', []);
+        $settings = $this->with_footer_defaults((array) get_option('ayuntra_store_settings', []));
         unset($settings['razorpay_key_secret']);
 
         $sections = $wpdb->get_results(
@@ -338,10 +375,16 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
             unset($n['meta_json']);
         }
 
+        $policy_pages = $wpdb->get_results(
+            "SELECT id, item_type, slug, title, subtitle, sort_order, is_active FROM {$wpdb->prefix}ayuntra_cms_items WHERE item_type = 'page_content' AND is_active = 1 AND deleted_at IS NULL AND slug != 'about' ORDER BY sort_order ASC, id ASC",
+            ARRAY_A
+        ) ?: [];
+
         return $this->ok([
-            'settings'  => $settings,
-            'sections'  => $sections,
-            'nav_items' => $nav,
+            'settings'     => $settings,
+            'sections'     => $sections,
+            'nav_items'    => $nav,
+            'policy_pages' => $policy_pages,
         ]);
     }
 
@@ -407,7 +450,7 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
         global $wpdb;
         $slug = sanitize_title((string) $request->get_param('slug'));
         $row = $wpdb->get_row(
-            $wpdb->prepare("SELECT * FROM {$wpdb->prefix}ayuntra_cms_items WHERE item_type = 'page_content' AND slug = %s AND deleted_at IS NULL LIMIT 1", $slug),
+            $wpdb->prepare("SELECT * FROM {$wpdb->prefix}ayuntra_cms_items WHERE item_type = 'page_content' AND slug = %s AND is_active = 1 AND deleted_at IS NULL LIMIT 1", $slug),
             ARRAY_A
         );
         if (!$row) {
@@ -583,8 +626,9 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
 
     public function get_wishlist(): WP_REST_Response {
         global $wpdb;
+        $table = "{$wpdb->prefix}ayuntra_wishlist";
         $ids = $wpdb->get_col($wpdb->prepare(
-            "SELECT product_id FROM {$wpdb->prefix}ayuntra_wishlist WHERE user_id = %d ORDER BY id DESC",
+            "SELECT w.product_id FROM {$table} w INNER JOIN {$wpdb->posts} p ON p.ID = w.product_id WHERE w.user_id = %d AND p.post_type = 'product' AND p.post_status = 'publish' ORDER BY w.id DESC",
             get_current_user_id()
         ));
         return $this->ok(array_map('intval', $ids ?: []));
@@ -592,10 +636,15 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
 
     public function toggle_wishlist(WP_REST_Request $request): WP_REST_Response {
         global $wpdb;
-        $body = (array) $request->get_json_params();
-        $pid  = (int) ($body['product_id'] ?? 0);
-        $uid  = get_current_user_id();
+        $body  = (array) $request->get_json_params();
+        $pid   = (int) ($body['product_id'] ?? 0);
+        $uid   = get_current_user_id();
         $table = "{$wpdb->prefix}ayuntra_wishlist";
+
+        if ($pid <= 0 || get_post_type($pid) !== 'product' || get_post_status($pid) !== 'publish') {
+            $wpdb->delete($table, ['product_id' => $pid]);
+            return $this->fail('product_not_found', 'Product is not available.', 404);
+        }
 
         $exists = $wpdb->get_var($wpdb->prepare("SELECT id FROM {$table} WHERE user_id = %d AND product_id = %d", $uid, $pid));
         if ($exists) {
@@ -731,7 +780,7 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
         $id = (int) $request->get_param('id');
         $type = sanitize_key((string) $request->get_param('type'));
         $body = (array) $request->get_json_params();
-        $wpdb->update("{$wpdb->prefix}ayuntra_cms_items", [
+        $data = [
             'title'      => sanitize_text_field((string) ($body['title'] ?? '')),
             'subtitle'   => sanitize_text_field((string) ($body['subtitle'] ?? '')),
             'body'       => Ayuntra_Security::sanitize_rich_html((string) ($body['body'] ?? '')),
@@ -740,7 +789,11 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
             'sort_order' => (int) ($body['sort_order'] ?? 0),
             'is_active'  => (int) ($body['is_active'] ?? 1),
             'updated_at' => current_time('mysql'),
-        ], ['id' => $id, 'item_type' => $type]);
+        ];
+        if (isset($body['slug']) && trim((string) $body['slug']) !== '') {
+            $data['slug'] = sanitize_title((string) $body['slug']);
+        }
+        $wpdb->update("{$wpdb->prefix}ayuntra_cms_items", $data, ['id' => $id, 'item_type' => $type]);
         Ayuntra_Security::log_activity('update', $type, (string) $id, "Updated {$type} #{$id}");
         return $this->ok(['id' => $id, 'updated' => true]);
     }
@@ -1161,7 +1214,7 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
     }
 
     public function admin_get_settings(): WP_REST_Response {
-        $settings = (array) get_option('ayuntra_store_settings', []);
+        $settings = $this->with_footer_defaults((array) get_option('ayuntra_store_settings', []));
         $secrets  = (array) get_option('ayuntra_razorpay_secrets', []);
         $settings['razorpay_key_secret_configured'] = !empty($secrets['key_secret']);
         $settings['razorpay_webhook_secret_configured'] = !empty($secrets['webhook_secret']);
@@ -1170,13 +1223,66 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
 
     public function admin_update_settings(WP_REST_Request $request): WP_REST_Response {
         $body = (array) $request->get_json_params();
-        $settings = (array) get_option('ayuntra_store_settings', []);
+        $settings = $this->with_footer_defaults((array) get_option('ayuntra_store_settings', []));
         $secrets  = (array) get_option('ayuntra_razorpay_secrets', []);
 
-        foreach (['brand_name', 'tagline', 'logo_url', 'favicon_url', 'brand_icon', 'announcement_text', 'support_email', 'support_phone', 'razorpay_key_id', 'seo_default_title', 'seo_default_description'] as $key) {
+        foreach ([
+            'brand_name',
+            'tagline',
+            'logo_url',
+            'footer_logo_url',
+            'favicon_url',
+            'brand_icon',
+            'announcement_text',
+            'support_email',
+            'support_phone',
+            'footer_promise_title',
+            'footer_description',
+            'footer_closing_line',
+            'footer_quick_links_heading',
+            'footer_policies_heading',
+            'copyright_text',
+            'razorpay_key_id',
+            'seo_default_title',
+            'seo_default_description',
+        ] as $key) {
             if (isset($body[$key])) {
                 $settings[$key] = sanitize_text_field((string) $body[$key]);
             }
+        }
+        if (isset($body['office_address'])) {
+            $settings['office_address'] = sanitize_textarea_field((string) $body['office_address']);
+        }
+        if (isset($body['footer_quick_links']) && is_array($body['footer_quick_links'])) {
+            $clean_links = [];
+            foreach ($body['footer_quick_links'] as $idx => $link) {
+                $lbl = sanitize_text_field((string) ($link['label'] ?? ''));
+                if ($lbl === '') continue;
+                $clean_links[] = [
+                    'id'        => sanitize_text_field((string) ($link['id'] ?? ('ql-' . $idx))),
+                    'label'     => $lbl,
+                    'url'       => sanitize_text_field((string) ($link['url'] ?? '/')),
+                    'is_active' => !isset($link['is_active']) || (bool) $link['is_active'],
+                ];
+            }
+            $settings['footer_quick_links'] = $clean_links;
+        }
+        if (isset($body['social_links']) && is_array($body['social_links'])) {
+            $allowed_platforms = ['youtube', 'facebook', 'instagram', 'threads', 'whatsapp', 'twitter', 'linkedin'];
+            $clean_social = [];
+            foreach ($body['social_links'] as $idx => $soc) {
+                $url = esc_url_raw((string) ($soc['url'] ?? ''));
+                if ($url === '') continue;
+                $plat = strtolower(sanitize_key((string) ($soc['platform'] ?? 'instagram')));
+                $clean_social[] = [
+                    'id'        => sanitize_text_field((string) ($soc['id'] ?? ('soc-' . $idx))),
+                    'platform'  => in_array($plat, $allowed_platforms, true) ? $plat : 'instagram',
+                    'label'     => sanitize_text_field((string) ($soc['label'] ?? ucfirst($plat))),
+                    'url'       => $url,
+                    'is_active' => !isset($soc['is_active']) || (bool) $soc['is_active'],
+                ];
+            }
+            $settings['social_links'] = $clean_social;
         }
         if (isset($body['cod_enabled'])) {
             $settings['cod_enabled'] = (bool) $body['cod_enabled'];

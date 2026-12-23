@@ -21,7 +21,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { apiRequest, formatINR, organizeDescriptionHtml } from '../../lib/api';
+import { apiRequest, formatApiError, formatINR, organizeDescriptionHtml } from '../../lib/api';
 import { ICON_OPTIONS } from '../../lib/icons';
 import { useCategories } from '../../hooks/useBootstrap';
 import { useToast } from '../../context/ToastContext';
@@ -56,6 +56,8 @@ export const AdminProductsPage: React.FC = () => {
   const [linkLabel, setLinkLabel] = useState('');
   const [linkRange, setLinkRange] = useState<{ start: number; end: number }>({ start: 0, end: 0 });
   const [previewDesc, setPreviewDesc] = useState(false);
+  const [savingProduct, setSavingProduct] = useState(false);
+  const savingProductRef = useRef(false);
 
   const wrapDescSelection = (before: string, after: string, placeholder = 'Text') => {
     const el = descRef.current;
@@ -118,7 +120,7 @@ export const AdminProductsPage: React.FC = () => {
     pushToast('Description organized cleanly into headings, paragraphs, lists & links');
   };
 
-  const { data: products = [] } = useQuery({
+  const { data: products = [], isLoading: productsLoading, isError: productsError, error: productsErrObj, refetch: refetchProducts } = useQuery({
     queryKey: ['admin-products', showTrash],
     queryFn: async () => (await apiRequest<Product[]>(`/admin/products?include_deleted=${showTrash}`)).data,
   });
@@ -416,7 +418,23 @@ export const AdminProductsPage: React.FC = () => {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editing) return;
+    if (!editing || savingProductRef.current) return;
+    if (!editing.name?.trim()) {
+      pushToast('Product name is required', 'error');
+      return;
+    }
+    const reg = Number(editing.regular_price ?? 0);
+    const sale = editing.sale_price !== null && editing.sale_price !== undefined ? Number(editing.sale_price) : null;
+    if (reg < 0 || (sale !== null && (sale < 0 || sale > reg))) {
+      pushToast('Sale price must be between 0 and Regular price', 'error');
+      return;
+    }
+    if (Number(editing.stock_quantity ?? 0) < 0) {
+      pushToast('Stock quantity cannot be negative', 'error');
+      return;
+    }
+    savingProductRef.current = true;
+    setSavingProduct(true);
     try {
       if (editing.id) {
         await apiRequest(`/admin/products/${editing.id}`, { method: 'PATCH', body: JSON.stringify(editing) });
@@ -428,7 +446,10 @@ export const AdminProductsPage: React.FC = () => {
       setEditing(null);
       await refresh();
     } catch (err: unknown) {
-      pushToast(err instanceof Error ? err.message : 'Save failed', 'error');
+      pushToast(formatApiError(err, 'Save failed'), 'error');
+    } finally {
+      savingProductRef.current = false;
+      setSavingProduct(false);
     }
   };
 
@@ -514,6 +535,22 @@ export const AdminProductsPage: React.FC = () => {
       </div>
 
       {/* Responsive Table */}
+      {productsError ? (
+        <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center space-y-3">
+          <p className="text-sm font-semibold text-red-900">{formatApiError(productsErrObj, 'Could not load products')}</p>
+          <button type="button" onClick={() => refetchProducts()} className="min-h-[38px] rounded-full bg-[#0F241D] px-5 text-xs font-bold text-white cursor-pointer">
+            Retry
+          </button>
+        </div>
+      ) : productsLoading ? (
+        <div className="rounded-2xl border border-[#E2D8C4] bg-white p-8 text-center text-sm text-[#4D5E57]">
+          Loading products...
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="rounded-2xl border border-[#E2D8C4] bg-white p-10 text-center text-sm text-[#4D5E57]">
+          {showTrash ? 'Trash is empty.' : 'No products match your search.'}
+        </div>
+      ) : (
       <div className="rounded-2xl border border-[#E2D8C4] bg-white overflow-x-auto">
         <table className="w-full text-left text-sm min-w-[680px]">
           <thead className="bg-[#FBF9F5] border-b border-[#E2D8C4] text-xs uppercase text-[#4D5E57]">
@@ -578,6 +615,7 @@ export const AdminProductsPage: React.FC = () => {
           </tbody>
         </table>
       </div>
+      )}
 
       {/* Product Editor Modal */}
       <Modal open={Boolean(editing)} onClose={() => setEditing(null)} title={editing?.id ? 'Edit Product' : 'Create Product'} maxWidth="max-w-2xl">
@@ -1402,8 +1440,12 @@ export const AdminProductsPage: React.FC = () => {
               <button type="button" onClick={() => setEditing(null)} className="min-h-[42px] rounded-full border border-[#D4CBB8] px-5 text-sm font-semibold">
                 Cancel
               </button>
-              <button type="submit" className="min-h-[42px] rounded-full bg-[#0F241D] px-6 text-sm font-bold text-white cursor-pointer">
-                Save Product
+              <button
+                type="submit"
+                disabled={savingProduct}
+                className="min-h-[42px] rounded-full bg-[#0F241D] px-6 text-sm font-bold text-white cursor-pointer disabled:opacity-50"
+              >
+                {savingProduct ? 'Saving...' : 'Save Product'}
               </button>
             </div>
           </form>

@@ -1,41 +1,84 @@
 import React from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { CheckCircle2, Package, ArrowRight, Printer } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { CheckCircle2, Clock, Package, ArrowRight, Printer } from 'lucide-react';
+import { apiRequest, formatINR } from '../lib/api';
 import { SeoHead } from '../components/ui/SeoHead';
 
 export const OrderConfirmationPage: React.FC = () => {
   const [params] = useSearchParams();
-  const orderNumber = params.get('order') || 'AYU-2026-CONFIRMED';
+  const orderNumber = params.get('order') || '';
   const contact = params.get('contact') || '';
-  const method = params.get('method') === 'cod' ? 'Cash on Delivery' : 'Razorpay Online (Verified)';
+
+  const { data: backendStatus, isLoading } = useQuery({
+    queryKey: ['checkout-order-status', orderNumber],
+    queryFn: async () =>
+      (
+        await apiRequest<{
+          order_number: string;
+          status: string;
+          payment_status: string;
+          payment_method: string;
+          grand_total: number;
+        }>(`/checkout/order-status?order=${encodeURIComponent(orderNumber)}`)
+      ).data,
+    enabled: Boolean(orderNumber),
+  });
+
+  const displayOrder = backendStatus?.order_number || orderNumber || 'AYU-2026-CONFIRMED';
+  const payStatus = backendStatus?.payment_status;
+  const isPaidOrCod = !payStatus || payStatus === 'paid' || payStatus === 'cod_pending';
+  const methodLabel =
+    (backendStatus?.payment_method || params.get('method')) === 'cod'
+      ? 'Cash on Delivery'
+      : payStatus === 'paid'
+        ? 'Razorpay Online (Backend Verified)'
+        : payStatus
+          ? `Razorpay (${payStatus.replace('_', ' ')})`
+          : 'Razorpay Online';
 
   const trackHref = contact
-    ? `/track-order?order=${encodeURIComponent(orderNumber)}&contact=${encodeURIComponent(contact)}`
-    : `/track-order?order=${encodeURIComponent(orderNumber)}`;
+    ? `/track-order?order=${encodeURIComponent(displayOrder)}&contact=${encodeURIComponent(contact)}`
+    : `/track-order?order=${encodeURIComponent(displayOrder)}`;
 
   return (
     <div className="container-page py-12 sm:py-20 max-w-2xl text-center space-y-6">
-      <SeoHead title="Order Confirmed | Ayuntra Nutrition" description="Thank you for your order with Ayuntra Nutrition." />
-      <div className="h-16 w-16 mx-auto rounded-full bg-emerald-100 text-emerald-800 inline-flex items-center justify-center">
-        <CheckCircle2 className="h-9 w-9" />
+      <SeoHead
+        title="Order Confirmed | Ayuntra Nutrition"
+        description="Thank you for your order with Ayuntra Nutrition."
+        canonicalPath="/order-confirmation"
+        robots="noindex, nofollow"
+      />
+      <div
+        className={`h-16 w-16 mx-auto rounded-full inline-flex items-center justify-center ${
+          isPaidOrCod ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+        }`}
+      >
+        {isPaidOrCod ? <CheckCircle2 className="h-9 w-9" /> : <Clock className="h-9 w-9" />}
       </div>
       <div className="space-y-2">
-        <span className="text-xs font-bold uppercase tracking-widest text-[#9F5B2A]">Ritual Confirmed</span>
+        <span className="text-xs font-bold uppercase tracking-widest text-[#9F5B2A]">
+          {isPaidOrCod ? 'Order Confirmed' : 'Payment Pending Verification'}
+        </span>
         <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#0F241D]">
-          Thank you for your order!
+          {isPaidOrCod ? 'Thank you for your order!' : 'Awaiting Payment Confirmation'}
         </h1>
         <p className="text-sm sm:text-base text-[#4D5E57]">
-          Order reference <strong className="text-[#0F241D]">{orderNumber}</strong> ({method}) has been received by our Bengaluru fulfillment hub.
+          Order reference <strong className="text-[#0F241D]">{displayOrder}</strong> ({isLoading ? 'verifying...' : methodLabel}
+          {backendStatus?.grand_total ? ` • ${formatINR(backendStatus.grand_total)}` : ''}).
         </p>
       </div>
 
       <div className="rounded-2xl border border-[#E2D8C4] bg-white p-6 text-left space-y-3">
         <div className="flex items-center gap-3 text-sm font-semibold text-[#0F241D]">
           <Package className="h-5 w-5 text-[#C9933B]" />
-          <span>Same-day dispatch on orders before 2:00 PM IST</span>
+          <span>
+            Current Backend Order Status:{' '}
+            <span className="uppercase text-[#9F5B2A]">{backendStatus?.status || 'confirmed'}</span>
+          </span>
         </div>
         <p className="text-xs sm:text-sm text-[#4D5E57]">
-          You can monitor real-time courier updates from your Customer Dashboard or the public Order Tracking page.
+          Same-day dispatch on confirmed orders before 2:00 PM IST. Monitor real-time updates from your Customer Dashboard or Order Tracking page.
         </p>
       </div>
 

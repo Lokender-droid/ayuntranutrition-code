@@ -6,7 +6,7 @@ import { useCart } from '../../context/CartContext';
 import { formatINR } from '../../lib/api';
 
 export const CartDrawer: React.FC = () => {
-  const { cart, isDrawerOpen, setDrawerOpen, updateItem, removeItem, applyCoupon, removeCoupon } = useCart();
+  const { cart, isDrawerOpen, setDrawerOpen, loading, mutatingKey, cartError, updateItem, removeItem, applyCoupon, removeCoupon } = useCart();
   const [couponInput, setCouponInput] = useState('');
 
   const threshold = cart.free_shipping_threshold || 999;
@@ -76,7 +76,12 @@ export const CartDrawer: React.FC = () => {
             </div>
 
             {/* Items */}
-            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3">
+            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3" aria-busy={loading}>
+              {cartError && (
+                <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800">
+                  {cartError}
+                </div>
+              )}
               {cart.items.length === 0 ? (
                 <div className="py-16 text-center space-y-4">
                   <ShoppingBag className="h-10 w-10 mx-auto text-[#4D5E57]/50" />
@@ -120,18 +125,20 @@ export const CartDrawer: React.FC = () => {
                         <div className="inline-flex items-center rounded-full border border-[#D4CBB8]">
                           <button
                             type="button"
+                            disabled={loading}
                             onClick={() => updateItem(item.item_key, item.quantity - 1)}
                             aria-label="Decrease quantity"
-                            className="h-8 w-8 inline-flex items-center justify-center hover:bg-[#EFE7D8] rounded-l-full cursor-pointer"
+                            className="h-9 w-9 inline-flex items-center justify-center hover:bg-[#EFE7D8] rounded-l-full cursor-pointer disabled:opacity-40"
                           >
                             <Minus className="h-3.5 w-3.5" />
                           </button>
-                          <span className="px-2.5 text-xs font-bold">{item.quantity}</span>
+                          <span className="px-2.5 text-xs font-bold">{mutatingKey === item.item_key ? '...' : item.quantity}</span>
                           <button
                             type="button"
+                            disabled={loading || item.quantity >= 20}
                             onClick={() => updateItem(item.item_key, item.quantity + 1)}
                             aria-label="Increase quantity"
-                            className="h-8 w-8 inline-flex items-center justify-center hover:bg-[#EFE7D8] rounded-r-full cursor-pointer"
+                            className="h-9 w-9 inline-flex items-center justify-center hover:bg-[#EFE7D8] rounded-r-full cursor-pointer disabled:opacity-40"
                           >
                             <Plus className="h-3.5 w-3.5" />
                           </button>
@@ -143,9 +150,10 @@ export const CartDrawer: React.FC = () => {
                           </span>
                           <button
                             type="button"
+                            disabled={loading}
                             onClick={() => removeItem(item.item_key)}
                             aria-label={`Remove ${item.name}`}
-                            className="p-1.5 text-[#4D5E57] hover:text-red-700 cursor-pointer"
+                            className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center text-[#4D5E57] hover:text-red-700 cursor-pointer disabled:opacity-40"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
@@ -180,7 +188,8 @@ export const CartDrawer: React.FC = () => {
                     />
                     <button
                       type="submit"
-                      className="rounded-full bg-[#EFE7D8] px-4 py-2 text-xs font-bold text-[#0F241D] hover:bg-[#E2D8C4] cursor-pointer"
+                      disabled={loading}
+                      className="rounded-full bg-[#EFE7D8] px-4 py-2 text-xs font-bold text-[#0F241D] hover:bg-[#E2D8C4] cursor-pointer disabled:opacity-40"
                     >
                       Apply
                     </button>

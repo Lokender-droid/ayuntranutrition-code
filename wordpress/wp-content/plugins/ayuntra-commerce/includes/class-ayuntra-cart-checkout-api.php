@@ -64,6 +64,16 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
             'callback'            => [$this, 'verify_razorpay'],
             'permission_callback' => '__return_true',
         ]);
+        register_rest_route($this->namespace, '/checkout/payment-failed', [
+            'methods'             => WP_REST_Server::CREATABLE,
+            'callback'            => [$this, 'record_payment_failure'],
+            'permission_callback' => '__return_true',
+        ]);
+        register_rest_route($this->namespace, '/checkout/order-status', [
+            'methods'             => WP_REST_Server::READABLE,
+            'callback'            => [$this, 'get_checkout_order_status'],
+            'permission_callback' => '__return_true',
+        ]);
         register_rest_route($this->namespace, '/webhooks/razorpay', [
             'methods'             => WP_REST_Server::CREATABLE,
             'callback'            => [$this, 'handle_razorpay_webhook'],
@@ -245,6 +255,22 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
 
         $body = (array) $request->get_json_params();
         $address = Ayuntra_Security::sanitize_recursive((array) ($body['shipping_address'] ?? []));
+        if (
+            empty($address['first_name']) || empty($address['email']) || empty($address['phone']) ||
+            empty($address['address_1']) || empty($address['city']) || empty($address['state']) || empty($address['postcode'])
+        ) {
+            return $this->fail('validation_error', 'Complete shipping address is required.', 422);
+        }
+        if (!is_email((string) $address['email'])) {
+            return $this->fail('validation_error', 'Please enter a valid email address.', 422);
+        }
+        $phone_clean = preg_replace('/[\s-]/', '', (string) $address['phone']);
+        if (!preg_match('/^(?:\+91)?[6-9]\d{9}$/', (string) $phone_clean)) {
+            return $this->fail('validation_error', 'Please enter a valid 10-digit Indian mobile number.', 422);
+        }
+        if (!preg_match('/^[1-9][0-9]{5}$/', trim((string) $address['postcode']))) {
+            return $this->fail('validation_error', 'Please enter a valid 6-digit Indian PIN code.', 422);
+        }
         $payment_method = sanitize_key((string) ($body['payment_method'] ?? 'razorpay'));
         if (!in_array($payment_method, ['razorpay', 'cod'], true)) {
             return $this->fail('invalid_payment_method', 'Unsupported payment method.', 422);
@@ -264,6 +290,9 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
         }
 
         $totals = $this->calculate_cart_totals($cart, (string) ($address['state'] ?? ''), $payment_method);
+        if (!empty($cart['coupon_code']) && !empty($totals['coupon_error'])) {
+            return $this->fail('coupon_exhausted', (string) $totals['coupon_error'], 409);
+        }
         if ($payment_method === 'cod' && empty($totals['cod_available'])) {
             return $this->fail('cod_unavailable', 'Cash on Delivery is not available for this order or shipping zone.', 422);
         }
@@ -400,6 +429,13 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
         if (!$order || $order->get_meta('_razorpay_order_id') !== $rzp_oid) {
             return $this->fail('order_mismatch', 'Order does not match Razorpay reference.', 404);
         }
+        $expected_paise = (int) round((float) $order->get_total() * 100);
+        if (isset($body['amount_paise']) && (int) $body['amount_paise'] !== $expected_paise) {
+            return $this->fail('amount_mismatch', 'Payment amount does not match order total.', 400);
+        }
+        if (isset($body['currency']) && strtoupper((string) $body['currency']) !== 'INR') {
+            return $this->fail('currency_mismatch', 'Unsupported payment currency.', 400);
+        }
 
         if (!$order->is_paid()) {
             $order->payment_complete($rzp_pid);
@@ -413,10 +449,62 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
         $this->clear_cart($cart['cart_token']);
 
         return $this->ok([
-            'verified'     => true,
-            'order_id'     => $order->get_id(),
-            'order_number' => $order->get_order_number(),
-            'status'       => $order->get_status(),
+            'verified'       => true,
+            'order_id'       => $order->get_id(),
+            'order_number'   => $order->get_order_number(),
+            'status'         => $order->get_status(),
+            'payment_status' => 'paid',
+        ]);
+    }
+
+    public function record_payment_failure(WP_REST_Request $request): WP_REST_Response {
+        $body = (array) $request->get_json_params();
+        $order_id = (int) ($body['order_id'] ?? 0);
+        $rzp_oid = sanitize_text_field((string) ($body['razorpay_order_id'] ?? ''));
+        $reason = sanitize_text_field((string) ($body['reason'] ?? 'Payment gateway closed or timed out.'));
+        $order = function_exists('wc_get_order') ? wc_get_order($order_id) : null;
+        if (!$order || $rzp_oid === '' || $order->get_meta('_razorpay_order_id') !== $rzp_oid) {
+            return $this->fail('order_not_found', 'Pending order not found.', 404);
+        }
+        $next_pay_status = !empty($body['timeout']) ? 'upi_timeout' : (!empty($body['abandoned']) ? 'abandoned' : 'failed');
+        if (!$order->is_paid()) {
+            $order->update_meta_data('_ayuntra_payment_status', $next_pay_status);
+            $order->save();
+            $this->record_order_history($order->get_id(), $order->get_status(), $order->get_status(), $reason);
+        }
+        return $this->ok([
+            'id'             => $order->get_id(),
+            'order_number'   => $order->get_order_number(),
+            'status'         => $order->get_status(),
+            'payment_status' => $order->is_paid() ? 'paid' : $next_pay_status,
+            'payment_method' => $order->get_payment_method(),
+            'grand_total'    => (float) $order->get_total(),
+        ]);
+    }
+
+    public function get_checkout_order_status(WP_REST_Request $request): WP_REST_Response {
+        $order_num = ltrim(strtoupper(sanitize_text_field((string) $request->get_param('order'))), '#');
+        $order = null;
+        if (function_exists('wc_get_orders') && $order_num !== '') {
+            $matches = wc_get_orders(['limit' => 1, 'meta_key' => '_order_number', 'meta_value' => $order_num]);
+            $order = $matches[0] ?? null;
+        }
+        if (!$order && ctype_digit($order_num) && function_exists('wc_get_order')) {
+            $order = wc_get_order((int) $order_num);
+        }
+        if (!$order) {
+            return $this->fail('order_not_found', 'Order not found.', 404);
+        }
+        $pay_status = $order->is_paid()
+            ? 'paid'
+            : ((string) $order->get_meta('_ayuntra_payment_status') ?: ($order->get_payment_method() === 'cod' ? 'cod_pending' : 'awaiting_payment'));
+        return $this->ok([
+            'id'             => $order->get_id(),
+            'order_number'   => $order->get_order_number(),
+            'status'         => $order->get_status(),
+            'payment_status' => $pay_status,
+            'payment_method' => $order->get_payment_method(),
+            'grand_total'    => (float) $order->get_total(),
         ]);
     }
 
@@ -429,19 +517,44 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
         }
 
         $payload = json_decode($raw_body, true);
+        if (!is_array($payload)) {
+            return $this->fail('invalid_json', 'Malformed webhook payload.', 400);
+        }
         $event = (string) ($payload['event'] ?? '');
-        $entity = $payload['payload']['payment']['entity'] ?? [];
+        $event_id = (string) ($request->get_header('x_razorpay_event_id') ?: ($payload['event_id'] ?? hash('sha256', $raw_body)));
+        $dedup_key = 'ayuntra_wh_' . md5($event_id);
+        if (get_transient($dedup_key)) {
+            return $this->ok(['received' => true, 'event' => $event, 'duplicate' => true]);
+        }
+        set_transient($dedup_key, 1, 7 * DAY_IN_SECONDS);
+
+        $entity = $payload['payload']['payment']['entity'] ?? ($payload['payload']['refund']['entity'] ?? []);
         $wp_order_id = (int) ($entity['notes']['wp_order_id'] ?? 0);
 
         if ($wp_order_id && function_exists('wc_get_order')) {
             $order = wc_get_order($wp_order_id);
             if ($order) {
                 if ($event === 'payment.captured' && !$order->is_paid()) {
+                    $expected_paise = (int) round((float) $order->get_total() * 100);
+                    if (isset($entity['currency']) && strtoupper((string) $entity['currency']) !== 'INR') {
+                        return $this->ok(['received' => true, 'event' => $event, 'ignored' => 'currency_mismatch']);
+                    }
+                    if (isset($entity['amount']) && (int) $entity['amount'] !== $expected_paise) {
+                        return $this->ok(['received' => true, 'event' => $event, 'ignored' => 'amount_mismatch']);
+                    }
                     $order->payment_complete((string) ($entity['id'] ?? ''));
+                    $order->update_meta_data('_ayuntra_payment_status', 'paid');
+                    $order->save();
                     $this->record_order_history($wp_order_id, $order->get_status(), 'processing', 'Payment captured via Razorpay webhook.');
-                } elseif ($event === 'payment.failed') {
+                } elseif ($event === 'payment.failed' && !$order->is_paid()) {
+                    $order->update_meta_data('_ayuntra_payment_status', 'failed');
                     $order->update_status('failed', 'Payment failed via Razorpay webhook.');
                     $this->record_order_history($wp_order_id, $order->get_status(), 'failed', 'Payment failed via Razorpay webhook.');
+                } elseif ($event === 'refund.processed' && $order->get_status() !== 'refunded') {
+                    $prev = $order->get_status();
+                    $order->update_meta_data('_ayuntra_payment_status', 'refunded');
+                    $order->update_status('refunded', 'Refund processed via Razorpay webhook.');
+                    $this->record_order_history($wp_order_id, $prev, 'refunded', 'Refund processed via Razorpay webhook.');
                 }
             }
         }
@@ -527,8 +640,11 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
         $body = (array) $request->get_json_params();
         $reason = sanitize_text_field((string) ($body['reason'] ?? 'Customer requested cancellation'));
         $prev = $order->get_status();
+        $was_stock_deducted = $order->is_paid() || $order->get_payment_method() === 'cod';
         $order->update_status('cancelled', $reason);
-        wc_increase_stock_levels($order->get_id());
+        if ($was_stock_deducted && function_exists('wc_increase_stock_levels')) {
+            wc_increase_stock_levels($order->get_id());
+        }
         $this->record_order_history($id, $prev, 'cancelled', $reason);
         return $this->ok($this->serialize_order($order));
     }
@@ -560,6 +676,10 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
         }
         $body = (array) $request->get_json_params();
         $to_status = sanitize_key((string) ($body['status'] ?? ''));
+        $allowed_statuses = ['pending', 'processing', 'on-hold', 'shipped', 'delivered', 'completed', 'cancelled', 'failed', 'refunded'];
+        if (!in_array($to_status, $allowed_statuses, true)) {
+            return $this->fail('invalid_status', 'Unsupported order status.', 422);
+        }
         $note = sanitize_text_field((string) ($body['note'] ?? ''));
         $prev = $order->get_status();
 

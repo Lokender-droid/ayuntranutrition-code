@@ -1,5 +1,7 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { apiRequest, getAuthToken, setAuthToken } from '../lib/api';
+import { useToast } from './ToastContext';
 import type { User } from '../types/commerce';
 
 interface AuthContextValue {
@@ -15,8 +17,18 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const qc = useQueryClient();
+  const { pushToast } = useToast();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState<boolean>(Boolean(getAuthToken()));
+
+  const clearPrivateCaches = useCallback(() => {
+    qc.removeQueries({ queryKey: ['account-orders'] });
+    qc.removeQueries({ queryKey: ['wishlist'] });
+    qc.removeQueries({
+      predicate: (q) => String(q.queryKey[0] || '').startsWith('admin-'),
+    });
+  }, [qc]);
 
   const refreshUser = useCallback(async () => {
     if (!getAuthToken()) {
@@ -30,52 +42,81 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {
       setAuthToken(null);
       setUser(null);
+      clearPrivateCaches();
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [clearPrivateCaches]);
 
   useEffect(() => {
     refreshUser();
   }, [refreshUser]);
 
-  const login = async (email: string, password: string): Promise<User> => {
-    const { data } = await apiRequest<{ token: string; user: User }>('/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ email, password }),
-    });
-    setAuthToken(data.token);
-    setUser(data.user);
-    return data.user;
-  };
+  useEffect(() => {
+    const onExpired = () => {
+      setAuthToken(null);
+      setUser(null);
+      clearPrivateCaches();
+      window.dispatchEvent(new CustomEvent('ayuntra-auth-changed'));
+      pushToast('Your session expired. Please sign in again.', 'error');
+    };
+    window.addEventListener('ayuntra-auth-expired', onExpired);
+    return () => window.removeEventListener('ayuntra-auth-expired', onExpired);
+  }, [clearPrivateCaches, pushToast]);
 
-  const register = async (name: string, email: string, phone: string, password: string): Promise<User> => {
-    const { data } = await apiRequest<{ token: string; user: User }>('/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({ name, email, phone, password }),
-    });
-    setAuthToken(data.token);
-    setUser(data.user);
-    return data.user;
-  };
+  const login = useCallback(
+    async (email: string, password: string): Promise<User> => {
+      const { data } = await apiRequest<{ token: string; user: User }>('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      });
+      clearPrivateCaches();
+      setAuthToken(data.token);
+      setUser(data.user);
+      window.dispatchEvent(new CustomEvent('ayuntra-auth-changed'));
+      return data.user;
+    },
+    [clearPrivateCaches],
+  );
 
-  const logout = async () => {
+  const register = useCallback(
+    async (name: string, email: string, phone: string, password: string): Promise<User> => {
+      const { data } = await apiRequest<{ token: string; user: User }>('/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ name, email, phone, password }),
+      });
+      clearPrivateCaches();
+      setAuthToken(data.token);
+      setUser(data.user);
+      window.dispatchEvent(new CustomEvent('ayuntra-auth-changed'));
+      return data.user;
+    },
+    [clearPrivateCaches],
+  );
+
+  const logout = useCallback(async () => {
     try {
       await apiRequest('/auth/logout', { method: 'POST' });
     } catch {
-      // ignore
+      // ignore network failures on logout
     }
     setAuthToken(null);
     setUser(null);
-  };
+    clearPrivateCaches();
+    window.dispatchEvent(new CustomEvent('ayuntra-auth-changed'));
+  }, [clearPrivateCaches]);
 
-  const hasCapability = (cap: string) => Boolean(user?.capabilities?.includes(cap));
-
-  return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, refreshUser, hasCapability }}>
-      {children}
-    </AuthContext.Provider>
+  const hasCapability = useCallback(
+    (cap: string) => Boolean(user?.capabilities?.includes(cap)),
+    [user],
   );
+
+  const value = useMemo(
+    () => ({ user, loading, login, register, logout, refreshUser, hasCapability }),
+    [user, loading, login, register, logout, refreshUser, hasCapability],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
 export function useAuth(): AuthContextValue {

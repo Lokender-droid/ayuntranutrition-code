@@ -17,7 +17,13 @@ import { apiRequest } from '../../lib/api';
 import { useToast } from '../../context/ToastContext';
 import { Modal } from '../../components/ui/Modal';
 import { MediaDisplay } from '../../components/ui/MediaDisplay';
-import type { HomepageSection, SectionAddonBlock } from '../../types/commerce';
+import type {
+  ClinicalMetricItem,
+  HeroStatItem,
+  HomepageSection,
+  Product,
+  SectionAddonBlock,
+} from '../../types/commerce';
 
 const SECTION_TEMPLATES = [
   { key: 'hero_banner', label: 'Hero Banner' },
@@ -30,6 +36,8 @@ const SECTION_TEMPLATES = [
   { key: 'newsletter', label: 'Newsletter Block' },
   { key: 'custom_media', label: 'Custom Image/Video Section' },
 ];
+
+const LUXURY_SWATCHES = ['#0F241D', '#11251E', '#22775C', '#FBF9F5', '#EFE7D8', '#FFFFFF'];
 
 export const HomepageBuilderPage: React.FC = () => {
   const qc = useQueryClient();
@@ -89,13 +97,16 @@ export const HomepageBuilderPage: React.FC = () => {
     pushToast('Section duplicated');
   };
 
-  const updateSection = async (id: number, patch: Partial<HomepageSection>) => {
+  const updateSection = async (id: number, patch: Partial<HomepageSection>, publishImmediately = false) => {
     await apiRequest(`/admin/homepage-sections/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
+    if (publishImmediately) {
+      await apiRequest('/admin/homepage-sections/publish', { method: 'POST' });
+    }
     await refreshAll();
-    pushToast('Saved section draft');
+    pushToast(publishImmediately ? 'Saved & Published Live to Homepage!' : 'Saved section draft');
   };
 
   const deleteSection = async (id: number) => {
@@ -144,7 +155,7 @@ export const HomepageBuilderPage: React.FC = () => {
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F241D]">Visual Homepage Builder</h1>
           <p className="text-xs sm:text-sm text-[#4D5E57]">
-            Add sections, upload Image or Video media, add extra block cards, preview, and publish live.
+            Customize every section’s images, videos, headings, hero stats, clinical cards, and add-on blocks from the backend.
           </p>
         </div>
 
@@ -203,9 +214,16 @@ export const HomepageBuilderPage: React.FC = () => {
               <div className="flex items-center gap-2.5 min-w-0">
                 <GripVertical className="h-4 w-4 text-[#4D5E57] shrink-0" />
                 <div className="min-w-0">
-                  <div className="text-sm font-bold text-[#0F241D] truncate">{sec.title}</div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-sm font-bold text-[#0F241D] truncate">{sec.title}</span>
+                    {sec.status === 'draft' && (
+                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 shrink-0">
+                        Draft
+                      </span>
+                    )}
+                  </div>
                   <div className="text-[11px] text-[#4D5E57]">
-                    {sec.section_key} • {sec.content.media_type === 'video' ? 'Video' : 'Image'} • {sec.is_enabled ? 'Enabled' : 'Hidden'}
+                    {sec.section_key} • {sec.content.media_type === 'video' ? 'Video' : sec.content.media_type === 'none' ? 'No Media' : 'Image'} • {sec.is_enabled ? 'Enabled' : 'Hidden'}
                   </div>
                 </div>
               </div>
@@ -234,7 +252,7 @@ export const HomepageBuilderPage: React.FC = () => {
             <SectionInspector
               key={activeSection.id}
               section={activeSection}
-              onSave={(patch) => updateSection(activeSection.id, patch)}
+              onSave={(patch, pub) => updateSection(activeSection.id, patch, pub)}
             />
           )}
         </div>
@@ -260,7 +278,7 @@ export const HomepageBuilderPage: React.FC = () => {
           <div className="mx-auto border border-[#D4CBB8] rounded-2xl overflow-hidden bg-white" style={{ width: previewWidth }}>
             {sections.filter((s) => s.is_enabled).map((s) => {
               const bg = s.content.background_color || '#FBF9F5';
-              const isDark = bg.toLowerCase().startsWith('#0') || bg.toLowerCase().startsWith('#1');
+              const isDark = bg.toLowerCase().startsWith('#0') || bg.toLowerCase().startsWith('#1') || bg.toLowerCase().startsWith('#2');
               return (
                 <div
                   key={s.id}
@@ -293,7 +311,7 @@ export const HomepageBuilderPage: React.FC = () => {
 
 const SectionInspector: React.FC<{
   section: HomepageSection;
-  onSave: (patch: Partial<HomepageSection>) => Promise<void>;
+  onSave: (patch: Partial<HomepageSection>, publishImmediately?: boolean) => Promise<void>;
 }> = ({ section, onSave }) => {
   const qc = useQueryClient();
   const { pushToast } = useToast();
@@ -304,6 +322,7 @@ const SectionInspector: React.FC<{
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [showLibrary, setShowLibrary] = useState(false);
+  const [openAddonLibraryIdx, setOpenAddonLibraryIdx] = useState<number | null>(null);
 
   const { data: mediaAssets = [] } = useQuery({
     queryKey: ['admin-media'],
@@ -311,11 +330,17 @@ const SectionInspector: React.FC<{
       (await apiRequest<Array<{ id: number; file_name: string; url: string; mime_type: string }>>('/admin/media')).data,
   });
 
+  const { data: storeProducts = [] } = useQuery({
+    queryKey: ['products', 'builder-library'],
+    queryFn: async () => (await apiRequest<Product[]>('/products?per_page=12')).data,
+  });
+
   const mediaType = content.media_type || (content.video_url ? 'video' : 'image');
 
-  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const uploadMediaFile = async (
+    file: File,
+    onDone: (result: { url: string; isVideo: boolean }) => void,
+  ) => {
     setUploading(true);
     const reader = new FileReader();
     reader.onload = async () => {
@@ -326,22 +351,30 @@ const SectionInspector: React.FC<{
           body: JSON.stringify({ file_name: file.name, mime_type: file.type, base64_data: base64 }),
         });
         const isVid = file.type.startsWith('video/');
-        setContent((prev) => ({
-          ...prev,
-          media_type: isVid ? 'video' : 'image',
-          video_url: isVid ? data.url : prev.video_url,
-          image_url: !isVid ? data.url : prev.image_url,
-        }));
+        onDone({ url: data.url, isVideo: isVid });
         await qc.invalidateQueries({ queryKey: ['admin-media'] });
         pushToast(isVid ? 'Video uploaded & linked' : 'Image uploaded & linked');
       } catch (err: unknown) {
         pushToast(err instanceof Error ? err.message : 'Upload failed', 'error');
       } finally {
         setUploading(false);
-        e.target.value = '';
       }
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleMainUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await uploadMediaFile(file, ({ url, isVideo }) => {
+      setContent((prev) => ({
+        ...prev,
+        media_type: isVideo ? 'video' : 'image',
+        video_url: isVideo ? url : prev.video_url,
+        image_url: !isVideo ? url : prev.image_url,
+      }));
+    });
+    e.target.value = '';
   };
 
   const addAddonCard = () => {
@@ -350,7 +383,7 @@ const SectionInspector: React.FC<{
       title: 'Highlight Card',
       description: 'Describe this highlight or feature.',
       badge: 'CLINICAL FACT',
-      media_type: 'none',
+      media_type: 'image',
       media_url: '',
       cta_label: 'Explore',
       cta_url: '/shop',
@@ -368,23 +401,63 @@ const SectionInspector: React.FC<{
     setContent({ ...content, addons: (content.addons || []).filter((_, i) => i !== idx) });
   };
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const heroStats: HeroStatItem[] = content.hero_stats ?? [
+    { value: '100%', label: 'NABL Lab Assayed' },
+    { value: '4.9★', label: 'Verified Customer Trust' },
+    { value: 'Zero', label: 'Proprietary Fillers' },
+  ];
+
+  const updateHeroStat = (idx: number, patch: Partial<HeroStatItem>) => {
+    const next = heroStats.map((s, i) => (i === idx ? { ...s, ...patch } : s));
+    setContent({ ...content, hero_stats: next });
+  };
+
+  const marqueeItems: string[] = content.marquee_items ?? [
+    'KSM-66 Standardized Root Extract',
+    'ICP-MS Heavy Metal Cleared',
+    'Free Pan-India Express Shipping ≥ ₹999',
+    'Cash on Delivery Available',
+    'FSSAI • ISO-22000 • GMP Certified',
+  ];
+
+  const metrics: ClinicalMetricItem[] = content.metrics ?? [
+    { icon: 'FlaskConical', stat: '100', suffix: '%', title: 'NABL Batch Tested', description: 'Every lot verified by ICP-MS for heavy metals below 0.1 ppm.' },
+    { icon: 'Leaf', stat: '5', suffix: '%+', title: 'Standardized Actives', description: 'Root-only extracts assayed for active withanolides & polyphenols.' },
+    { icon: 'ShieldCheck', stat: '19000', suffix: '+', title: 'Pin Codes Served', description: 'Same-day dispatch before 2 PM IST with COD & Razorpay.' },
+    { icon: 'Award', stat: '28000', suffix: '+', title: 'Repeat Rituals', description: 'Trusted across India by athletes, founders, and clinicians.' },
+  ];
+
+  const updateMetric = (idx: number, patch: Partial<ClinicalMetricItem>) => {
+    const next = metrics.map((m, i) => (i === idx ? { ...m, ...patch } : m));
+    setContent({ ...content, metrics: next });
+  };
+
+  const handleSave = async (publishImmediately: boolean) => {
     setSaving(true);
     try {
-      await onSave({ title, is_enabled: isEnabled, content, responsive });
+      await onSave({ title, is_enabled: isEnabled, content, responsive }, publishImmediately);
     } finally {
       setSaving(false);
     }
   };
 
+  const productImages = storeProducts.flatMap((p) =>
+    (p.images || []).slice(0, 3).map((url, idx) => ({ key: `${p.id}-${idx}`, label: p.name, url })),
+  );
+
   return (
-    <form onSubmit={submit} className="rounded-2xl border border-[#E2D8C4] bg-white p-5 sm:p-6 space-y-5">
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        handleSave(false);
+      }}
+      className="rounded-2xl border border-[#E2D8C4] bg-white p-5 sm:p-6 space-y-5"
+    >
       <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#EFE7D8]">
         <h2 className="font-display text-xl font-bold text-[#0F241D]">Configure: {section.title}</h2>
         <label className="inline-flex items-center gap-2 text-xs font-bold cursor-pointer">
           <input type="checkbox" checked={isEnabled} onChange={(e) => setIsEnabled(e.target.checked)} className="h-4 w-4 accent-[#0F241D]" />
-          Enabled
+          Enabled on Homepage
         </label>
       </div>
 
@@ -394,14 +467,28 @@ const SectionInspector: React.FC<{
           <input value={title} onChange={(e) => setTitle(e.target.value)} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
         </div>
         <div>
-          <label className="block text-xs font-semibold mb-1">Badge Text</label>
+          <label className="block text-xs font-semibold mb-1">Eyebrow Badge</label>
           <input value={content.badge || ''} onChange={(e) => setContent({ ...content, badge: e.target.value })} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
         </div>
-        <div>
+        <div className="sm:col-span-2">
           <label className="block text-xs font-semibold mb-1">Background Color</label>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <input type="color" value={content.background_color || '#FBF9F5'} onChange={(e) => setContent({ ...content, background_color: e.target.value })} className="h-10 w-12 rounded cursor-pointer" />
-            <input value={content.background_color || '#FBF9F5'} onChange={(e) => setContent({ ...content, background_color: e.target.value })} className="flex-1 min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+            <input value={content.background_color || '#FBF9F5'} onChange={(e) => setContent({ ...content, background_color: e.target.value })} className="w-32 min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm font-mono" />
+            <div className="flex flex-wrap gap-1.5">
+              {LUXURY_SWATCHES.map((sw) => (
+                <button
+                  key={sw}
+                  type="button"
+                  onClick={() => setContent({ ...content, background_color: sw })}
+                  title={`Use ${sw}`}
+                  style={{ backgroundColor: sw }}
+                  className={`h-7 w-7 rounded-full border cursor-pointer ${
+                    (content.background_color || '').toUpperCase() === sw ? 'ring-2 ring-[#C9933B] border-[#0F241D]' : 'border-[#D4CBB8]'
+                  }`}
+                />
+              ))}
+            </div>
           </div>
         </div>
         <div className="sm:col-span-2">
@@ -410,15 +497,23 @@ const SectionInspector: React.FC<{
         </div>
         <div className="sm:col-span-2">
           <label className="block text-xs font-semibold mb-1">Description</label>
-          <textarea rows={2} value={content.description || ''} onChange={(e) => setContent({ ...content, description: e.target.value })} className="w-full rounded-xl border border-[#D4CBB8] p-3 text-sm" />
+          <textarea rows={3} value={content.description || ''} onChange={(e) => setContent({ ...content, description: e.target.value })} className="w-full rounded-xl border border-[#D4CBB8] p-3 text-sm" />
         </div>
         <div>
-          <label className="block text-xs font-semibold mb-1">Primary CTA Label</label>
+          <label className="block text-xs font-semibold mb-1">Primary Button Label</label>
           <input value={content.cta_primary_label || ''} onChange={(e) => setContent({ ...content, cta_primary_label: e.target.value })} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
         </div>
         <div>
-          <label className="block text-xs font-semibold mb-1">Primary CTA URL</label>
+          <label className="block text-xs font-semibold mb-1">Primary Button URL</label>
           <input value={content.cta_primary_url || ''} onChange={(e) => setContent({ ...content, cta_primary_url: e.target.value })} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+        </div>
+        <div>
+          <label className="block text-xs font-semibold mb-1">Secondary Button Label (Optional)</label>
+          <input value={content.cta_secondary_label || ''} onChange={(e) => setContent({ ...content, cta_secondary_label: e.target.value })} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
+        </div>
+        <div>
+          <label className="block text-xs font-semibold mb-1">Secondary Button URL</label>
+          <input value={content.cta_secondary_url || ''} onChange={(e) => setContent({ ...content, cta_secondary_url: e.target.value })} className="w-full min-h-[40px] rounded-xl border border-[#D4CBB8] px-3 text-sm" />
         </div>
       </div>
 
@@ -426,7 +521,7 @@ const SectionInspector: React.FC<{
       <div className="rounded-xl bg-[#FBF9F5] border border-[#E2D8C4] p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs font-bold uppercase tracking-wider text-[#9F5B2A]">
-            Section Media (Image or Video)
+            Section Media (Upload Image or Video)
           </div>
           <div className="flex flex-wrap gap-1.5">
             {([
@@ -457,7 +552,7 @@ const SectionInspector: React.FC<{
                 <input
                   type="file"
                   accept="image/png,image/jpeg,image/webp,image/avif,image/svg+xml,video/mp4,video/webm,video/ogg"
-                  onChange={handleUpload}
+                  onChange={handleMainUpload}
                   disabled={uploading}
                   className="hidden"
                 />
@@ -467,53 +562,133 @@ const SectionInspector: React.FC<{
                 onClick={() => setShowLibrary((v) => !v)}
                 className="min-h-[36px] rounded-full border border-[#D4CBB8] bg-white px-3.5 text-xs font-semibold text-[#0F241D] cursor-pointer"
               >
-                {showLibrary ? 'Hide Media Library' : 'Pick from Media Library'}
+                {showLibrary ? 'Hide Media Picker' : 'Pick from Media & Product Photos'}
               </button>
             </div>
 
             {showLibrary && (
-              <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 rounded-xl border border-[#E2D8C4] bg-white p-2.5 max-h-36 overflow-y-auto">
-                {mediaAssets.map((a) => {
-                  const isVid = a.mime_type?.startsWith('video/');
-                  return (
-                    <button
-                      key={a.id}
-                      type="button"
-                      onClick={() =>
-                        setContent({
-                          ...content,
-                          media_type: isVid ? 'video' : 'image',
-                          video_url: isVid ? a.url : content.video_url,
-                          image_url: !isVid ? a.url : content.image_url,
-                        })
-                      }
-                      className="rounded-lg border border-[#E2D8C4] p-1 hover:border-[#0F241D] cursor-pointer text-[10px] truncate"
-                      title={a.file_name}
-                    >
-                      {isVid ? (
-                        <div className="aspect-square bg-[#0F241D] text-[#E5BA68] rounded flex flex-col items-center justify-center">
-                          <Film className="h-4 w-4" />
-                          <span>VIDEO</span>
-                        </div>
-                      ) : (
-                        <img src={a.url} alt={a.file_name} className="aspect-square w-full object-cover rounded" />
-                      )}
-                    </button>
-                  );
-                })}
-                {mediaAssets.length === 0 && <p className="col-span-full text-xs text-[#4D5E57]">No uploaded media yet.</p>}
+              <div className="space-y-2 rounded-xl border border-[#E2D8C4] bg-white p-3 max-h-52 overflow-y-auto">
+                <div className="text-[10px] font-bold uppercase text-[#9F5B2A]">Uploaded Media Assets</div>
+                <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
+                  {mediaAssets.map((a) => {
+                    const isVid = a.mime_type?.startsWith('video/');
+                    return (
+                      <button
+                        key={a.id}
+                        type="button"
+                        onClick={() =>
+                          setContent({
+                            ...content,
+                            media_type: isVid ? 'video' : 'image',
+                            video_url: isVid ? a.url : content.video_url,
+                            image_url: !isVid ? a.url : content.image_url,
+                          })
+                        }
+                        className="rounded-lg border border-[#E2D8C4] p-1 hover:border-[#0F241D] cursor-pointer text-[10px] truncate"
+                        title={a.file_name}
+                      >
+                        {isVid ? (
+                          <div className="aspect-square bg-[#0F241D] text-[#E5BA68] rounded flex flex-col items-center justify-center">
+                            <Film className="h-4 w-4" />
+                            <span>VIDEO</span>
+                          </div>
+                        ) : (
+                          <img src={a.url} alt={a.file_name} className="aspect-square w-full object-cover rounded" />
+                        )}
+                      </button>
+                    );
+                  })}
+                  {mediaAssets.length === 0 && <p className="col-span-full text-xs text-[#4D5E57]">No uploaded media yet.</p>}
+                </div>
+
+                {productImages.length > 0 && (
+                  <>
+                    <div className="text-[10px] font-bold uppercase text-[#9F5B2A] pt-2">Your Product Photos</div>
+                    <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
+                      {productImages.map((pi) => (
+                        <button
+                          key={pi.key}
+                          type="button"
+                          onClick={() => setContent({ ...content, media_type: 'image', image_url: pi.url })}
+                          className="rounded-lg border border-[#E2D8C4] p-1 hover:border-[#0F241D] cursor-pointer"
+                          title={pi.label}
+                        >
+                          <img src={pi.url} alt={pi.label} className="aspect-square w-full object-cover rounded" />
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
               </div>
             )}
 
-            {mediaType === 'image' ? (
+            {(content.video_url || content.image_url) && (
+              <div className="rounded-xl border border-[#E2D8C4] bg-white p-2 flex items-center gap-3">
+                <div className="w-24 shrink-0">
+                  <MediaDisplay
+                    mediaType={mediaType}
+                    imageUrl={content.image_url}
+                    videoUrl={content.video_url}
+                    alt={title}
+                    className="w-24 h-16 rounded-lg object-cover bg-[#EFE7D8]"
+                  />
+                </div>
+                <div className="min-w-0 flex-1 text-xs">
+                  <div className="font-bold text-[#0F241D]">Current Section Media</div>
+                  <div className="truncate text-[#4D5E57] font-mono">
+                    {mediaType === 'video' ? content.video_url : content.image_url}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold mb-1">Image URL</label>
-                <input
-                  value={content.image_url || ''}
-                  onChange={(e) => setContent({ ...content, image_url: e.target.value })}
-                  placeholder="/images/hero-clinical.svg or https://..."
+                <label className="block text-xs font-semibold mb-1">Media Placement</label>
+                <select
+                  value={content.media_position || 'right'}
+                  onChange={(e) => setContent({ ...content, media_position: e.target.value as 'left' | 'right' })}
                   className="w-full min-h-[38px] rounded-xl border border-[#D4CBB8] bg-white px-3 text-xs"
-                />
+                >
+                  <option value="right">Right Side</option>
+                  <option value="left">Left Side</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Image Fit</label>
+                <select
+                  value={content.media_fit || 'cover'}
+                  onChange={(e) => setContent({ ...content, media_fit: e.target.value as 'cover' | 'contain' })}
+                  className="w-full min-h-[38px] rounded-xl border border-[#D4CBB8] bg-white px-3 text-xs"
+                >
+                  <option value="cover">Cover (Fill Frame)</option>
+                  <option value="contain">Contain (Show Full Product Uncropped)</option>
+                </select>
+              </div>
+            </div>
+
+            {mediaType === 'image' ? (
+              <div className="space-y-2">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Image URL</label>
+                  <input
+                    value={content.image_url || ''}
+                    onChange={(e) => setContent({ ...content, image_url: e.target.value })}
+                    placeholder="Upload above or paste URL..."
+                    className="w-full min-h-[38px] rounded-xl border border-[#D4CBB8] bg-white px-3 text-xs"
+                  />
+                </div>
+                {section.section_key === 'hero_banner' && (
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Optional Bottom Caption Badge on Hero Photo</label>
+                    <input
+                      value={content.media_caption || ''}
+                      onChange={(e) => setContent({ ...content, media_caption: e.target.value })}
+                      placeholder="e.g. NABL Certified • Zero Fillers • Lab Tested"
+                      className="w-full min-h-[38px] rounded-xl border border-[#D4CBB8] bg-white px-3 text-xs"
+                    />
+                  </div>
+                )}
               </div>
             ) : (
               <div className="space-y-2">
@@ -558,6 +733,154 @@ const SectionInspector: React.FC<{
         )}
       </div>
 
+      {/* Hero Banner Stats & Marquee Controls */}
+      {section.section_key === 'hero_banner' && (
+        <div className="rounded-xl bg-[#FBF9F5] border border-[#E2D8C4] p-4 space-y-4">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider text-[#9F5B2A]">Hero Stats Bar</span>
+              <button
+                type="button"
+                onClick={() => setContent({ ...content, hero_stats: [...heroStats, { value: '100%', label: 'New Stat' }] })}
+                className="text-xs font-bold text-[#0F241D] hover:underline cursor-pointer"
+              >
+                + Add Stat
+              </button>
+            </div>
+            <div className="space-y-2">
+              {heroStats.map((st, idx) => (
+                <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                  <input
+                    value={st.value}
+                    onChange={(e) => updateHeroStat(idx, { value: e.target.value })}
+                    placeholder="100%"
+                    className="col-span-4 min-h-[36px] rounded-lg border border-[#D4CBB8] bg-white px-2.5 text-xs font-bold"
+                  />
+                  <input
+                    value={st.label}
+                    onChange={(e) => updateHeroStat(idx, { label: e.target.value })}
+                    placeholder="Label"
+                    className="col-span-7 min-h-[36px] rounded-lg border border-[#D4CBB8] bg-white px-2.5 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setContent({ ...content, hero_stats: heroStats.filter((_, i) => i !== idx) })}
+                    className="col-span-1 text-red-700 p-1 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2 pt-2 border-t border-[#E2D8C4]">
+            <label className="block text-xs font-bold uppercase tracking-wider text-[#9F5B2A]">
+              Bottom Marquee Strip Items (one per line)
+            </label>
+            <textarea
+              rows={3}
+              value={marqueeItems.join('\n')}
+              onChange={(e) =>
+                setContent({
+                  ...content,
+                  marquee_items: e.target.value
+                    .split('\n')
+                    .map((s) => s.trim())
+                    .filter(Boolean),
+                })
+              }
+              className="w-full rounded-xl border border-[#D4CBB8] bg-white p-2.5 text-xs"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Clinical Story Cards Controls */}
+      {section.section_key === 'clinical_story' && (
+        <div className="rounded-xl bg-[#FBF9F5] border border-[#E2D8C4] p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wider text-[#9F5B2A]">Clinical Metric Cards</span>
+            <button
+              type="button"
+              onClick={() =>
+                setContent({
+                  ...content,
+                  metrics: [
+                    ...metrics,
+                    { icon: 'Sparkles', stat: '100', suffix: '%', title: 'New Pillar', description: 'Describe benefit' },
+                  ],
+                })
+              }
+              className="text-xs font-bold text-[#0F241D] hover:underline cursor-pointer"
+            >
+              + Add Metric Card
+            </button>
+          </div>
+          {metrics.map((m, idx) => (
+            <div key={idx} className="rounded-xl border border-[#E2D8C4] bg-white p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-[#0F241D]">Metric #{idx + 1}</span>
+                <button
+                  type="button"
+                  onClick={() => setContent({ ...content, metrics: metrics.filter((_, i) => i !== idx) })}
+                  className="text-xs text-red-700 font-semibold cursor-pointer"
+                >
+                  Remove
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input
+                  value={m.stat}
+                  onChange={(e) => updateMetric(idx, { stat: e.target.value })}
+                  placeholder="Stat (e.g. 100)"
+                  className="min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                />
+                <input
+                  value={m.suffix || ''}
+                  onChange={(e) => updateMetric(idx, { suffix: e.target.value })}
+                  placeholder="Suffix (%, +)"
+                  className="min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                />
+                <input
+                  value={m.title}
+                  onChange={(e) => updateMetric(idx, { title: e.target.value })}
+                  placeholder="Title"
+                  className="min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                />
+                <input
+                  value={m.description}
+                  onChange={(e) => updateMetric(idx, { description: e.target.value })}
+                  placeholder="Description"
+                  className="sm:col-span-3 min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                />
+                <div className="sm:col-span-3 flex flex-wrap items-center gap-2">
+                  <input
+                    value={m.image_url || ''}
+                    onChange={(e) => updateMetric(idx, { image_url: e.target.value })}
+                    placeholder="Optional card image URL (or upload)"
+                    className="flex-1 min-h-[34px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                  />
+                  <label className="min-h-[34px] inline-flex items-center gap-1 rounded-full bg-[#EFE7D8] px-3 text-xs font-bold cursor-pointer">
+                    <Upload className="h-3 w-3" /> Upload Image
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (f) await uploadMediaFile(f, ({ url }) => updateMetric(idx, { image_url: url }));
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Section Add-on Cards */}
       <div className="rounded-xl bg-[#FBF9F5] border border-[#E2D8C4] p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
@@ -574,7 +897,7 @@ const SectionInspector: React.FC<{
         </div>
 
         {(content.addons || []).map((addon, idx) => (
-          <div key={addon.id} className="rounded-xl border border-[#E2D8C4] bg-white p-3 space-y-2">
+          <div key={addon.id} className="rounded-xl border border-[#E2D8C4] bg-white p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-[#0F241D]">Card #{idx + 1}</span>
               <button type="button" onClick={() => removeAddon(idx)} className="text-red-700 text-xs font-semibold hover:underline cursor-pointer">
@@ -583,10 +906,16 @@ const SectionInspector: React.FC<{
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <input
+                value={addon.badge || ''}
+                onChange={(e) => updateAddon(idx, { badge: e.target.value })}
+                placeholder="Badge (e.g. CLINICAL FACT)"
+                className="min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+              />
+              <input
                 value={addon.title}
                 onChange={(e) => updateAddon(idx, { title: e.target.value })}
                 placeholder="Card Title"
-                className="sm:col-span-2 min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                className="min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
               />
               <input
                 value={addon.description || ''}
@@ -603,12 +932,55 @@ const SectionInspector: React.FC<{
                 <option value="image">Card Image</option>
                 <option value="video">Card Video</option>
               </select>
+              <div className="flex flex-wrap gap-1.5 items-center">
+                <label className="min-h-[36px] inline-flex items-center gap-1 rounded-full bg-[#0F241D] px-3 text-xs font-bold text-white cursor-pointer">
+                  <Upload className="h-3.5 w-3.5" /> Upload
+                  <input
+                    type="file"
+                    accept="image/*,video/mp4,video/webm,video/ogg"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (f) {
+                        await uploadMediaFile(f, ({ url, isVideo }) =>
+                          updateAddon(idx, { media_type: isVideo ? 'video' : 'image', media_url: url }),
+                        );
+                      }
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setOpenAddonLibraryIdx(openAddonLibraryIdx === idx ? null : idx)}
+                  className="min-h-[36px] rounded-full border border-[#D4CBB8] px-3 text-xs font-semibold cursor-pointer"
+                >
+                  Pick Photo
+                </button>
+              </div>
               <input
                 value={addon.media_url || ''}
                 onChange={(e) => updateAddon(idx, { media_url: e.target.value })}
                 placeholder="Card Image or Video URL"
-                className="min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                className="sm:col-span-2 min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
               />
+              {openAddonLibraryIdx === idx && (
+                <div className="sm:col-span-2 grid grid-cols-5 gap-1.5 rounded-lg border border-[#E2D8C4] bg-[#FBF9F5] p-2 max-h-32 overflow-y-auto">
+                  {[...mediaAssets.map((a) => ({ key: `m-${a.id}`, label: a.file_name, url: a.url, isVid: a.mime_type?.startsWith('video/') })), ...productImages.map((pi) => ({ key: `p-${pi.key}`, label: pi.label, url: pi.url, isVid: false }))].map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => {
+                        updateAddon(idx, { media_type: item.isVid ? 'video' : 'image', media_url: item.url });
+                        setOpenAddonLibraryIdx(null);
+                      }}
+                      className="rounded border border-[#D4CBB8] p-0.5 bg-white hover:border-[#0F241D] cursor-pointer"
+                    >
+                      <img src={item.url} alt={item.label} className="aspect-square w-full object-cover rounded" />
+                    </button>
+                  ))}
+                </div>
+              )}
               <input
                 value={addon.cta_label || ''}
                 onChange={(e) => updateAddon(idx, { cta_label: e.target.value })}
@@ -628,7 +1000,7 @@ const SectionInspector: React.FC<{
 
       {/* Responsive Breakpoint Config */}
       <div className="rounded-xl bg-[#FBF9F5] border border-[#EFE7D8] p-4 space-y-2">
-        <div className="text-xs font-bold uppercase tracking-wider text-[#9F5B2A]">Responsive Grid & Spacing</div>
+        <div className="text-xs font-bold uppercase tracking-wider text-[#9F5B2A]">Responsive Grid &amp; Spacing</div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
           {(['mobile', 'tablet', 'desktop'] as const).map((bp) => (
             <div key={bp} className="rounded-lg bg-white border border-[#E2D8C4] p-2.5 space-y-1.5">
@@ -649,13 +1021,23 @@ const SectionInspector: React.FC<{
         </div>
       </div>
 
-      <button
-        type="submit"
-        disabled={saving}
-        className="min-h-[44px] rounded-full bg-[#0F241D] px-6 text-sm font-bold text-white hover:bg-[#18352B] cursor-pointer"
-      >
-        {saving ? 'Saving Draft...' : 'Save Section Draft'}
-      </button>
+      <div className="flex flex-wrap gap-3 pt-1">
+        <button
+          type="submit"
+          disabled={saving}
+          className="min-h-[44px] rounded-full border border-[#0F241D] px-6 text-sm font-bold text-[#0F241D] hover:bg-[#EFE7D8] cursor-pointer"
+        >
+          {saving ? 'Saving...' : 'Save Draft Only'}
+        </button>
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => handleSave(true)}
+          className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full bg-[#0F241D] px-6 text-sm font-bold text-[#E5BA68] hover:bg-[#18352B] cursor-pointer"
+        >
+          <Rocket className="h-4 w-4" /> Save &amp; Publish Live
+        </button>
+      </div>
     </form>
   );
 };

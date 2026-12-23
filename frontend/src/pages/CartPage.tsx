@@ -7,7 +7,7 @@ import { Breadcrumbs } from '../components/ui/Breadcrumbs';
 import { SeoHead } from '../components/ui/SeoHead';
 
 export const CartPage: React.FC = () => {
-  const { cart, updateItem, removeItem, applyCoupon, removeCoupon } = useCart();
+  const { cart, loading, mutatingKey, cartError, refreshCart, updateItem, removeItem, applyCoupon, removeCoupon } = useCart();
   const [couponInput, setCouponInput] = useState('');
 
   const handleApply = async (e: React.FormEvent) => {
@@ -23,9 +23,17 @@ export const CartPage: React.FC = () => {
 
   return (
     <div className="container-page py-8 sm:py-12">
-      <SeoHead title="Your Ritual Bag | Ayuntra Nutrition" description="Review your cart items, apply coupon codes, and proceed to secure checkout." canonicalPath="/cart" />
+      <SeoHead title="Your Ritual Bag | Ayuntra Nutrition" description="Review your cart items, apply coupon codes, and proceed to secure checkout." canonicalPath="/cart" robots="noindex, nofollow" />
       <Breadcrumbs items={[{ label: 'Shopping Bag' }]} />
       <h1 className="font-display text-2xl sm:text-4xl font-bold text-[#0F241D] mb-6">Your Ritual Bag</h1>
+      {cartError && (
+        <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs sm:text-sm text-red-800">
+          <span>{cartError}</span>
+          <button type="button" onClick={refreshCart} className="rounded-full bg-white border border-red-200 px-3 py-1 text-xs font-bold cursor-pointer">
+            Retry Sync
+          </button>
+        </div>
+      )}
 
       {cart.items.length === 0 ? (
         <div className="rounded-3xl border border-[#E2D8C4] bg-white p-12 text-center space-y-4">
@@ -64,18 +72,20 @@ export const CartPage: React.FC = () => {
                   <div className="inline-flex items-center rounded-full border border-[#D4CBB8]">
                     <button
                       type="button"
+                      disabled={loading}
                       onClick={() => updateItem(item.item_key, item.quantity - 1)}
                       aria-label="Decrease quantity"
-                      className="min-h-[40px] w-10 inline-flex items-center justify-center rounded-l-full hover:bg-[#EFE7D8] cursor-pointer"
+                      className="min-h-[42px] w-11 inline-flex items-center justify-center rounded-l-full hover:bg-[#EFE7D8] cursor-pointer disabled:opacity-40"
                     >
                       <Minus className="h-4 w-4" />
                     </button>
-                    <span className="px-3 text-sm font-bold">{item.quantity}</span>
+                    <span className="px-3 text-sm font-bold">{mutatingKey === item.item_key ? '...' : item.quantity}</span>
                     <button
                       type="button"
+                      disabled={loading || item.quantity >= 20}
                       onClick={() => updateItem(item.item_key, item.quantity + 1)}
                       aria-label="Increase quantity"
-                      className="min-h-[40px] w-10 inline-flex items-center justify-center rounded-r-full hover:bg-[#EFE7D8] cursor-pointer"
+                      className="min-h-[42px] w-11 inline-flex items-center justify-center rounded-r-full hover:bg-[#EFE7D8] cursor-pointer disabled:opacity-40"
                     >
                       <Plus className="h-4 w-4" />
                     </button>
@@ -87,9 +97,10 @@ export const CartPage: React.FC = () => {
 
                   <button
                     type="button"
+                    disabled={loading}
                     onClick={() => removeItem(item.item_key)}
                     aria-label={`Remove ${item.name}`}
-                    className="p-2 text-[#4D5E57] hover:text-red-700 cursor-pointer"
+                    className="min-h-[42px] min-w-[42px] inline-flex items-center justify-center text-[#4D5E57] hover:text-red-700 cursor-pointer disabled:opacity-40"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -122,7 +133,8 @@ export const CartPage: React.FC = () => {
                   />
                   <button
                     type="submit"
-                    className="min-h-[42px] rounded-full bg-[#EFE7D8] px-5 text-xs font-bold text-[#0F241D] hover:bg-[#E2D8C4] cursor-pointer"
+                    disabled={loading}
+                    className="min-h-[42px] rounded-full bg-[#EFE7D8] px-5 text-xs font-bold text-[#0F241D] hover:bg-[#E2D8C4] cursor-pointer disabled:opacity-40"
                   >
                     Apply
                   </button>

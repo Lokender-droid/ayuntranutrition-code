@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, NavLink, Navigate, Outlet } from 'react-router-dom';
+import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
 import {
   Activity,
   ArrowLeft,
@@ -23,9 +23,10 @@ import { SeoHead } from '../../components/ui/SeoHead';
 export const AdminLayout: React.FC = () => {
   const { user, loading, hasCapability } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const location = useLocation();
 
   if (loading) return <div className="p-10 text-center">Loading workspace...</div>;
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
   if (!hasCapability('ayuntra_access_admin')) {
     return (
       <div className="container-page py-20 text-center space-y-4">
@@ -78,7 +79,7 @@ export const AdminLayout: React.FC = () => {
 
   return (
     <div className="min-h-dvh flex bg-[#F5F2EB]">
-      <SeoHead title="Admin CMS | Ayuntra Commerce" description="Ayuntra Nutrition Storefront Management" />
+      <SeoHead title="Admin CMS | Ayuntra Commerce" description="Ayuntra Nutrition Storefront Management" robots="noindex, nofollow" />
 
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex w-64 shrink-0 flex-col justify-between bg-[#0F241D] text-white p-5 border-r border-[#1F3D32]">

@@ -10,12 +10,18 @@ import {
   verifyPassword,
   signToken,
   verifyToken,
+  hashToken,
+  parseCookies,
   sanitizeText,
   sanitizeRichHtml,
   checkRateLimit,
   verifyRazorpaySignature,
   createRazorpayTestSignature,
   verifyWebhookSignature,
+  validateUploadMeta,
+  sanitizeSvgBuffer,
+  isValidOrderTransition,
+  logStructured,
 } from './security.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -25,22 +31,74 @@ fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 initDatabase();
 
 const PORT = Number(process.env.AYUNTRA_API_PORT || 4100);
+const IS_PROD = process.env.NODE_ENV === 'production';
+const ALLOWED_ORIGINS = new Set(
+  (process.env.AYUNTRA_ALLOWED_ORIGINS || 'http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:4100,http://localhost:4100')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean),
+);
+const SESSION_COOKIE = 'ayuntra_session';
 
-function json(res, status, payload) {
-  res.writeHead(status, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Access-Control-Allow-Origin': '*',
+function getCorsOrigin(req) {
+  const origin = req?.headers?.origin;
+  if (origin && ALLOWED_ORIGINS.has(origin)) return origin;
+  return 'http://127.0.0.1:5173';
+}
+
+function securityHeaders(req) {
+  return {
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'SAMEORIGIN',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+    'Access-Control-Allow-Origin': getCorsOrigin(req),
+    'Access-Control-Allow-Credentials': 'true',
+    'Vary': 'Origin',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-WP-Nonce, X-Ayuntra-Cart-Token, X-Razorpay-Signature',
+  };
+}
+
+function setSessionCookie(res, token) {
+  const secureFlag = IS_PROD ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${7 * 24 * 60 * 60}${secureFlag}`);
+}
+
+function clearSessionCookie(res) {
+  const secureFlag = IS_PROD ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secureFlag}`);
+}
+
+function withTx(fn) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (err) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // ignore rollback failure if connection aborted
+    }
+    throw err;
+  }
+}
+
+function json(res, status, payload, req = null) {
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    ...securityHeaders(req),
   });
   res.end(JSON.stringify(payload));
 }
 
 const ok = (res, data, meta = undefined, status = 200) =>
-  json(res, status, meta ? { success: true, data, meta } : { success: true, data });
+  json(res, status, meta ? { success: true, data, meta } : { success: true, data }, res.__req || null);
 
 const fail = (res, code, message, status = 400, details = undefined) =>
-  json(res, status, { success: false, error: details ? { code, message, details } : { code, message } });
+  json(res, status, { success: false, error: details ? { code, message, details } : { code, message } }, res.__req || null);
 
 async function readRawBody(req) {
   const chunks = [];
@@ -58,11 +116,36 @@ async function readJson(req) {
   }
 }
 
-function getAuthUser(req) {
+function extractRequestToken(req) {
   const auth = req.headers.authorization || '';
-  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  if (auth.startsWith('Bearer ')) {
+    const t = auth.slice(7).trim();
+    if (t) return t;
+  }
+  const cookies = parseCookies(req.headers.cookie || '');
+  return cookies[SESSION_COOKIE] || '';
+}
+
+function revokeToken(token) {
+  if (!token) return;
+  const decoded = verifyToken(token);
+  const exp = decoded?.exp || Date.now() + 7 * 24 * 60 * 60 * 1000;
+  db.prepare('INSERT OR REPLACE INTO revoked_tokens (token_hash, expires_at, revoked_at) VALUES (?, ?, ?)').run(
+    hashToken(token),
+    exp,
+    new Date().toISOString(),
+  );
+  // opportunistically prune expired revocations
+  db.prepare('DELETE FROM revoked_tokens WHERE expires_at < ?').run(Date.now());
+}
+
+function getAuthUser(req) {
+  const token = extractRequestToken(req);
+  if (!token) return null;
   const decoded = verifyToken(token);
   if (!decoded?.id) return null;
+  const revoked = db.prepare('SELECT 1 FROM revoked_tokens WHERE token_hash = ?').get(hashToken(token));
+  if (revoked) return null;
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(decoded.id);
   if (!user) return null;
   return {
@@ -101,8 +184,39 @@ function logActivity(user, action, entityType, entityId, summary, ip = '127.0.0.
   ).run(user?.id || 0, user?.email || 'system', user?.role || 'system', action, entityType, String(entityId), summary, ip, new Date().toISOString());
 }
 
+const DEFAULT_FOOTER_SETTINGS = {
+  footer_logo_url: '',
+  office_address: 'Office No. BH-817-818, 8th Floor,\nPuri Business Hub, Sector 81,\nFaridabad, Haryana - 121004, India',
+  footer_promise_title: 'Your wellness our promise',
+  footer_description:
+    'Discover a smarter approach to nutrition with products designed to complement your fitness journey and support your wellness goals.',
+  footer_closing_line: 'Your Goals. Your Strength. Your Ayuntra.',
+  footer_quick_links_heading: 'Quick Links',
+  footer_policies_heading: 'Services',
+  copyright_text: 'Copyright © 2026 | Ayuntra Nutrition',
+  footer_quick_links: [
+    { id: 'ql-home', label: 'Home', url: '/', is_active: true },
+    { id: 'ql-about', label: 'About', url: '/about', is_active: true },
+    { id: 'ql-products', label: 'Products', url: '/shop', is_active: true },
+    { id: 'ql-contact', label: 'Contact', url: '/contact', is_active: true },
+  ],
+  social_links: [
+    { id: 'soc-youtube', platform: 'youtube', label: 'YouTube', url: 'https://youtube.com', is_active: true },
+    { id: 'soc-facebook', platform: 'facebook', label: 'Facebook', url: 'https://facebook.com', is_active: true },
+    { id: 'soc-instagram', platform: 'instagram', label: 'Instagram', url: 'https://instagram.com', is_active: true },
+    { id: 'soc-threads', platform: 'threads', label: 'Threads', url: 'https://threads.net', is_active: true },
+    { id: 'soc-whatsapp', platform: 'whatsapp', label: 'WhatsApp', url: 'https://wa.me/919311047121', is_active: true },
+  ],
+};
+
 function getSettings() {
-  return JSON.parse(db.prepare("SELECT value_json FROM settings WHERE key = 'store_settings'").get().value_json);
+  const stored = JSON.parse(db.prepare("SELECT value_json FROM settings WHERE key = 'store_settings'").get().value_json);
+  return {
+    ...DEFAULT_FOOTER_SETTINGS,
+    ...stored,
+    footer_quick_links: Array.isArray(stored.footer_quick_links) ? stored.footer_quick_links : DEFAULT_FOOTER_SETTINGS.footer_quick_links,
+    social_links: Array.isArray(stored.social_links) ? stored.social_links : DEFAULT_FOOTER_SETTINGS.social_links,
+  };
 }
 function getSecrets() {
   return JSON.parse(db.prepare("SELECT value_json FROM settings WHERE key = 'razorpay_secrets'").get().value_json);
@@ -194,9 +308,10 @@ function computeCartTotals(cart, state = '', paymentMethod = 'razorpay') {
     const addonsTotal = matchedAddons.reduce((sum, a) => sum + Number(a.price || 0), 0);
     const unitPrice = Math.round((baseUnitPrice + addonsTotal) * 100) / 100;
 
-    const qty = Number(entry.quantity);
+    const qty = Math.max(1, Math.min(20, Math.floor(Number(entry.quantity || 1))));
+    if (entry.variant_id && !variant) continue;
     const lineSub = Math.round(unitPrice * qty * 100) / 100;
-    const taxRate = Number(prod.tax_rate_percent || 18);
+    const taxRate = Math.max(0, Math.min(28, Number(prod.tax_rate_percent ?? 18)));
     subtotal += lineSub;
 
     const imgs = JSON.parse(prod.images_json || '[]');
@@ -230,9 +345,10 @@ function computeCartTotals(cart, state = '', paymentMethod = 'razorpay') {
     } else if (subtotal < Number(coupon.minimum_amount)) {
       couponError = `Minimum subtotal of ₹${coupon.minimum_amount} required for ${coupon.code}.`;
     } else if (coupon.discount_type === 'percent') {
-      discountTotal = Math.round(subtotal * (Number(coupon.amount) / 100) * 100) / 100;
+      const pct = Math.max(0, Math.min(100, Number(coupon.amount || 0)));
+      discountTotal = Math.min(subtotal, Math.round(subtotal * (pct / 100) * 100) / 100);
     } else {
-      discountTotal = Math.min(subtotal, Number(coupon.amount));
+      discountTotal = Math.max(0, Math.min(subtotal, Number(coupon.amount || 0)));
     }
   }
 
@@ -355,12 +471,9 @@ function serializeOrder(row, publicOnly = false) {
 }
 
 const server = http.createServer(async (req, res) => {
+  res.__req = req;
   if (req.method === 'OPTIONS') {
-    res.writeHead(204, {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-WP-Nonce, X-Ayuntra-Cart-Token, X-Razorpay-Signature',
-    });
+    res.writeHead(204, securityHeaders(req));
     res.end();
     return;
   }
@@ -386,7 +499,11 @@ const server = http.createServer(async (req, res) => {
         '.webm': 'video/webm',
         '.ogg': 'video/ogg',
       };
-      res.writeHead(200, { 'Content-Type': mimeMap[ext] || 'application/octet-stream', 'Access-Control-Allow-Origin': '*' });
+      res.writeHead(200, {
+        'Content-Type': mimeMap[ext] || 'application/octet-stream',
+        'X-Content-Type-Options': 'nosniff',
+        'Access-Control-Allow-Origin': getCorsOrigin(req),
+      });
       fs.createReadStream(filePath).pipe(res);
       return;
     }
@@ -433,7 +550,10 @@ const server = http.createServer(async (req, res) => {
         .prepare("SELECT id, title, subtitle, body AS link_url, media_url, meta_json FROM cms_items WHERE item_type = 'banner' AND is_active = 1 AND deleted_at IS NULL ORDER BY sort_order ASC")
         .all()
         .map((b) => ({ ...b, meta: JSON.parse(b.meta_json || '{}') }));
-      return ok(res, { settings: getSettings(), sections, nav_items, banners });
+      const policy_pages = db
+        .prepare("SELECT id, item_type, slug, title, subtitle, sort_order, is_active FROM cms_items WHERE item_type = 'page_content' AND is_active = 1 AND deleted_at IS NULL AND slug != 'about' ORDER BY sort_order ASC, id ASC")
+        .all();
+      return ok(res, { settings: getSettings(), sections, nav_items, banners, policy_pages });
     }
 
     // ── PRODUCTS & CATEGORIES ──
@@ -563,9 +683,12 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && route === '/cms/testimonials') {
       return ok(res, db.prepare("SELECT * FROM cms_items WHERE item_type = 'testimonial' AND is_active = 1 AND deleted_at IS NULL ORDER BY sort_order ASC").all().map((t) => ({ ...t, meta: JSON.parse(t.meta_json || '{}') })));
     }
+    if (req.method === 'GET' && route === '/cms/pages') {
+      return ok(res, db.prepare("SELECT id, item_type, slug, title, subtitle, sort_order, is_active FROM cms_items WHERE item_type = 'page_content' AND is_active = 1 AND deleted_at IS NULL ORDER BY sort_order ASC, id ASC").all());
+    }
     const pageMatch = route.match(/^\/cms\/pages\/([a-zA-Z0-9\-_]+)$/);
     if (req.method === 'GET' && pageMatch) {
-      const row = db.prepare("SELECT * FROM cms_items WHERE item_type = 'page_content' AND slug = ? AND deleted_at IS NULL").get(pageMatch[1]);
+      const row = db.prepare("SELECT * FROM cms_items WHERE item_type = 'page_content' AND slug = ? AND is_active = 1 AND deleted_at IS NULL").get(pageMatch[1]);
       if (!row) return fail(res, 'page_not_found', 'Page not found.', 404);
       return ok(res, row);
     }
@@ -609,6 +732,7 @@ const server = http.createServer(async (req, res) => {
         .run(name, email, phone, hashPassword(password), 'customer', new Date().toISOString());
       const user = db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid);
       const token = signToken({ id: user.id, role: user.role });
+      setSessionCookie(res, token);
       return ok(res, { token, user: { id: user.id, name: user.name, email: user.email, phone: user.phone, role: user.role, capabilities: [] } }, undefined, 201);
     }
 
@@ -622,6 +746,7 @@ const server = http.createServer(async (req, res) => {
         return fail(res, 'invalid_credentials', 'Invalid email or password.', 401);
       }
       const token = signToken({ id: user.id, role: user.role });
+      setSessionCookie(res, token);
       return ok(res, {
         token,
         user: {
@@ -636,7 +761,11 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    if (req.method === 'POST' && route === '/auth/logout') return ok(res, { logged_out: true });
+    if (req.method === 'POST' && route === '/auth/logout') {
+      revokeToken(extractRequestToken(req));
+      clearSessionCookie(res);
+      return ok(res, { logged_out: true });
+    }
 
     // EC-13: Forgot & Reset Password + Account Password Change
     if (req.method === 'POST' && route === '/auth/forgot-password') {
@@ -661,6 +790,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && route === '/auth/reset-password') {
+      if (!checkRateLimit(ip, 'reset_pw', 10, 60_000)) return fail(res, 'rate_limited', 'Too many reset attempts.', 429);
       const body = await readJson(req);
       const token = sanitizeText(body.token);
       const newPassword = String(body.new_password || '');
@@ -673,6 +803,7 @@ const server = http.createServer(async (req, res) => {
       }
       db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(newPassword), row.user_id);
       db.prepare('DELETE FROM password_resets WHERE token = ?').run(token);
+      clearSessionCookie(res);
       return ok(res, { reset: true });
     }
 
@@ -713,14 +844,25 @@ const server = http.createServer(async (req, res) => {
     if (route === '/wishlist' && req.method === 'GET') {
       const user = requireAuth(req, res);
       if (!user) return;
-      const rows = db.prepare('SELECT product_id FROM wishlist WHERE user_id = ? ORDER BY id DESC').all(user.id);
-      return ok(res, rows.map((r) => r.product_id));
+      db.prepare("DELETE FROM wishlist WHERE user_id = ? AND product_id NOT IN (SELECT id FROM products WHERE status = 'publish' AND deleted_at IS NULL)").run(user.id);
+      const rows = db
+        .prepare("SELECT w.product_id FROM wishlist w INNER JOIN products p ON p.id = w.product_id WHERE w.user_id = ? AND p.status = 'publish' AND p.deleted_at IS NULL ORDER BY w.id DESC")
+        .all(user.id);
+      return ok(res, rows.map((r) => Number(r.product_id)));
     }
     if (route === '/wishlist' && req.method === 'POST') {
       const user = requireAuth(req, res);
       if (!user) return;
       const body = await readJson(req);
       const pid = Number(body.product_id);
+      if (!pid || !Number.isFinite(pid)) {
+        return fail(res, 'invalid_product', 'Invalid product id.', 422);
+      }
+      const prodExists = db.prepare("SELECT id FROM products WHERE id = ? AND status = 'publish' AND deleted_at IS NULL").get(pid);
+      if (!prodExists) {
+        db.prepare('DELETE FROM wishlist WHERE product_id = ?').run(pid);
+        return fail(res, 'product_not_found', 'Product is not available.', 404);
+      }
       const exists = db.prepare('SELECT id FROM wishlist WHERE user_id = ? AND product_id = ?').get(user.id, pid);
       if (exists) {
         db.prepare('DELETE FROM wishlist WHERE id = ?').run(exists.id);
@@ -743,7 +885,11 @@ const server = http.createServer(async (req, res) => {
       const pid = Number(body.product_id);
       const vid = body.variant_id ? Number(body.variant_id) : null;
       const addonIds = Array.isArray(body.addon_ids) ? body.addon_ids.map(String).sort() : [];
-      const qty = Math.max(1, Math.min(20, Number(body.quantity || 1)));
+      const rawQty = Number(body.quantity ?? 1);
+      if (!Number.isFinite(rawQty) || rawQty <= 0) {
+        return fail(res, 'validation_error', 'Quantity must be a positive integer.', 422);
+      }
+      const qty = Math.max(1, Math.min(20, Math.floor(rawQty)));
 
       const prod = db.prepare('SELECT * FROM products WHERE id = ? AND deleted_at IS NULL').get(pid);
       if (!prod || prod.stock_quantity <= 0) return fail(res, 'out_of_stock', 'Product is currently out of stock.', 409);
@@ -775,7 +921,9 @@ const server = http.createServer(async (req, res) => {
       const decodedKey = decodeURIComponent(rawKey);
       const key = cart.items[decodedKey] ? decodedKey : rawKey;
       if (!cart.items[key]) return fail(res, 'item_not_found', 'Item not in cart.', 404);
-      const qty = Number(body.quantity || 0);
+      const rawQty = Number(body.quantity ?? 0);
+      if (!Number.isFinite(rawQty)) return fail(res, 'validation_error', 'Invalid quantity.', 422);
+      const qty = Math.floor(rawQty);
       if (qty <= 0) delete cart.items[key];
       else cart.items[key].quantity = Math.min(20, qty);
       saveCart(cart);
@@ -834,10 +982,41 @@ const server = http.createServer(async (req, res) => {
       if (!addr.first_name || !addr.email || !addr.phone || !addr.address_1 || !addr.city || !addr.state || !addr.postcode) {
         return fail(res, 'validation_error', 'Complete shipping address is required.', 422);
       }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(addr.email).trim())) {
+        return fail(res, 'validation_error', 'Please enter a valid email address.', 422);
+      }
+      if (!/^(?:\+91[\s-]?)?[6-9]\d{9}$/.test(String(addr.phone).replace(/[\s-]/g, ''))) {
+        return fail(res, 'validation_error', 'Please enter a valid 10-digit Indian mobile number.', 422);
+      }
+      if (!/^[1-9][0-9]{5}$/.test(String(addr.postcode).trim())) {
+        return fail(res, 'validation_error', 'Please enter a valid 6-digit Indian PIN code.', 422);
+      }
+
+      const clientRequestId = sanitizeText(body.client_request_id || '');
+      if (clientRequestId && method === 'razorpay') {
+        const recentPending = db
+          .prepare("SELECT * FROM orders WHERE status = 'pending' AND payment_method = 'razorpay' AND billing_json LIKE ? ORDER BY id DESC LIMIT 1")
+          .get(`%${clientRequestId}%`);
+        if (recentPending) {
+          return ok(res, {
+            order_id: recentPending.id,
+            order_number: recentPending.order_number,
+            payment_method: 'razorpay',
+            payment_status: recentPending.payment_status,
+            razorpay_order_id: recentPending.razorpay_order_id,
+            razorpay_key_id: settings.razorpay_key_id,
+            amount_paise: Math.round(Number(recentPending.grand_total) * 100),
+            currency: 'INR',
+          });
+        }
+      }
 
       const cart = loadCart(req, user?.id);
       const totals = computeCartTotals(cart, addr.state, method);
       if (totals.items.length === 0) return fail(res, 'empty_cart', 'Your cart is empty.', 400);
+      if (cart.coupon_code && totals.coupon_error) {
+        return fail(res, 'coupon_exhausted', totals.coupon_error, 409);
+      }
       if (method === 'cod' && totals.cod_available === false) {
         return fail(res, 'cod_unavailable', 'Cash on Delivery is not available for this shipping zone/order amount.', 400);
       }
@@ -859,88 +1038,142 @@ const server = http.createServer(async (req, res) => {
       const orderNum = `AYU-2026-${Math.floor(1000 + Math.random() * 9000)}`;
       const rzpOrderId = method === 'razorpay' ? `order_rzp_${crypto.randomBytes(6).toString('hex')}` : null;
       const initialStatus = method === 'cod' ? 'processing' : 'pending';
+      const cleanBilling = { ...addr, ...(clientRequestId ? { client_request_id: clientRequestId } : {}) };
 
-      const info = db
-        .prepare(`
-          INSERT INTO orders (
-            order_number, user_id, status, payment_method, payment_status, razorpay_order_id,
-            subtotal, discount_total, tax_total, shipping_total, cod_fee, grand_total, coupon_code,
-            billing_json, items_json, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `)
-        .run(
-          orderNum,
-          user?.id || null,
-          initialStatus,
-          method,
-          method === 'cod' ? 'cod_pending' : 'awaiting_payment',
-          rzpOrderId,
-          totals.subtotal,
-          totals.discount_total,
-          totals.tax_total,
-          totals.shipping_total,
-          totals.cod_fee,
-          totals.grand_total,
-          totals.coupon_code || null,
-          JSON.stringify(addr),
-          JSON.stringify(totals.items),
-          now,
-          now,
-        );
-      const orderId = Number(info.lastInsertRowid);
-
-      if (totals.coupon_code) {
-        db.prepare('UPDATE coupons SET used_count = used_count + 1 WHERE code = ?').run(totals.coupon_code);
-      }
-
-      if (method === 'cod') {
-        for (const item of totals.items) {
-          if (!decrementProductAndVariantStock(item.product_id, item.variant_id, item.quantity)) {
-            db.prepare('DELETE FROM orders WHERE id = ?').run(orderId);
-            return fail(res, 'stock_conflict', `Insufficient stock for ${item.name} during atomic reservation.`, 409);
+      let txOutcome;
+      try {
+        txOutcome = withTx(() => {
+          if (totals.coupon_code) {
+            const cUpd = db
+              .prepare('UPDATE coupons SET used_count = used_count + 1 WHERE code = ? AND is_active = 1 AND deleted_at IS NULL AND (max_uses IS NULL OR used_count < max_uses)')
+              .run(totals.coupon_code);
+            if (cUpd.changes === 0) {
+              const err = new Error(`Coupon ${totals.coupon_code} has reached its usage limit.`);
+              err.httpStatus = 409;
+              err.code = 'coupon_exhausted';
+              throw err;
+            }
           }
+
+          const info = db
+            .prepare(`
+              INSERT INTO orders (
+                order_number, user_id, status, payment_method, payment_status, razorpay_order_id,
+                subtotal, discount_total, tax_total, shipping_total, cod_fee, grand_total, coupon_code,
+                billing_json, items_json, created_at, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `)
+            .run(
+              orderNum,
+              user?.id || null,
+              initialStatus,
+              method,
+              method === 'cod' ? 'cod_pending' : 'awaiting_payment',
+              rzpOrderId,
+              totals.subtotal,
+              totals.discount_total,
+              totals.tax_total,
+              totals.shipping_total,
+              totals.cod_fee,
+              totals.grand_total,
+              totals.coupon_code || null,
+              JSON.stringify(cleanBilling),
+              JSON.stringify(totals.items),
+              now,
+              now,
+            );
+          const orderId = Number(info.lastInsertRowid);
+
+          if (method === 'cod') {
+            for (const item of totals.items) {
+              if (!decrementProductAndVariantStock(item.product_id, item.variant_id, item.quantity)) {
+                const err = new Error(`Insufficient stock for ${item.name} during atomic reservation.`);
+                err.httpStatus = 409;
+                err.code = 'stock_conflict';
+                throw err;
+              }
+            }
+            db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, is_public, actor_id, actor_name, created_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?)').run(
+              orderId,
+              'new',
+              'processing',
+              'Cash on Delivery order confirmed.',
+              user?.id || null,
+              addr.first_name,
+              now,
+            );
+            db.prepare('DELETE FROM carts WHERE cart_token = ?').run(cart.cart_token);
+            return { order_id: orderId, order_number: orderNum, payment_method: 'cod', status: 'processing', grand_total: totals.grand_total };
+          }
+
+          db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, is_public, actor_id, actor_name, created_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?)').run(
+            orderId,
+            'new',
+            'pending',
+            `Initiated Razorpay order ${rzpOrderId}`,
+            user?.id || null,
+            addr.first_name,
+            now,
+          );
+          return {
+            order_id: orderId,
+            order_number: orderNum,
+            payment_method: 'razorpay',
+            payment_status: 'awaiting_payment',
+            razorpay_order_id: rzpOrderId,
+            razorpay_key_id: settings.razorpay_key_id,
+            amount_paise: Math.round(totals.grand_total * 100),
+            currency: 'INR',
+          };
+        });
+      } catch (err) {
+        if (err.httpStatus) {
+          logStructured('warn', 'checkout_rejected', { code: err.code, message: err.message });
+          return fail(res, err.code || 'checkout_failed', err.message, err.httpStatus);
         }
-        db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, is_public, actor_id, actor_name, created_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?)').run(
-          orderId,
-          'new',
-          'processing',
-          'Cash on Delivery order confirmed.',
-          user?.id || null,
-          addr.first_name,
-          now,
-        );
-        db.prepare('DELETE FROM carts WHERE cart_token = ?').run(cart.cart_token);
-        return ok(res, { order_id: orderId, order_number: orderNum, payment_method: 'cod', status: 'processing', grand_total: totals.grand_total }, undefined, 201);
+        throw err;
       }
 
-      db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, is_public, actor_id, actor_name, created_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?)').run(
-        orderId,
-        'new',
-        'pending',
-        `Initiated Razorpay order ${rzpOrderId}`,
-        user?.id || null,
-        addr.first_name,
-        now,
-      );
-
-      return ok(
-        res,
-        {
-          order_id: orderId,
-          order_number: orderNum,
-          payment_method: 'razorpay',
-          razorpay_order_id: rzpOrderId,
-          razorpay_key_id: settings.razorpay_key_id,
-          amount_paise: Math.round(totals.grand_total * 100),
-          currency: 'INR',
-        },
-        undefined,
-        201,
-      );
+      return ok(res, txOutcome, undefined, 201);
     }
 
-    // Local Sandbox Razorpay Test Signature Emitter (simulates Razorpay Checkout modal callback in local QA)
+    if (req.method === 'POST' && route === '/checkout/payment-failed') {
+      const body = await readJson(req);
+      const orderId = Number(body.order_id || 0);
+      const rzpOid = sanitizeText(body.razorpay_order_id || '');
+      const reason = sanitizeText(body.reason || 'Payment gateway closed or timed out.');
+      const nextPayStatus = body.timeout ? 'upi_timeout' : body.abandoned ? 'abandoned' : 'failed';
+      const order = db.prepare('SELECT * FROM orders WHERE id = ? AND razorpay_order_id = ?').get(orderId, rzpOid);
+      if (!order) return fail(res, 'order_not_found', 'Pending order not found.', 404);
+      if (order.payment_status !== 'paid') {
+        const now = new Date().toISOString();
+        db.prepare('UPDATE orders SET payment_status = ?, updated_at = ? WHERE id = ?').run(nextPayStatus, now, order.id);
+        db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, is_public, actor_name, created_at) VALUES (?, ?, ?, ?, 1, ?, ?)').run(
+          order.id,
+          order.status,
+          order.status,
+          reason,
+          'Razorpay Gateway',
+          now,
+        );
+      }
+      const latest = db.prepare('SELECT id, order_number, status, payment_status, payment_method, grand_total FROM orders WHERE id = ?').get(order.id);
+      return ok(res, latest);
+    }
+
+    if (req.method === 'GET' && route === '/checkout/order-status') {
+      const orderNum = sanitizeText(url.searchParams.get('order') || '').toUpperCase();
+      if (!orderNum) return fail(res, 'validation_error', 'Order number required.', 422);
+      const row = db
+        .prepare('SELECT id, order_number, status, payment_status, payment_method, grand_total, created_at FROM orders WHERE order_number = ?')
+        .get(orderNum);
+      if (!row) return fail(res, 'order_not_found', 'Order not found.', 404);
+      return ok(res, row);
+    }
+
+    // Local Sandbox Razorpay Test Signature Emitter (strictly disabled in production)
     if (req.method === 'POST' && route === '/checkout/simulate-razorpay-callback') {
+      if (IS_PROD) return fail(res, 'not_found', 'Endpoint not available in production.', 404);
       const body = await readJson(req);
       const secrets = getSecrets();
       const pid = `pay_rzp_${crypto.randomBytes(6).toString('hex')}`;
@@ -952,37 +1185,70 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       const secrets = getSecrets();
       if (!verifyRazorpaySignature(body.razorpay_order_id, body.razorpay_payment_id, body.razorpay_signature, secrets.key_secret)) {
+        logStructured('warn', 'razorpay_invalid_signature', { order_id: body.order_id });
         return fail(res, 'invalid_signature', 'Razorpay payment signature verification failed.', 400);
       }
-      const order = db.prepare('SELECT * FROM orders WHERE id = ? AND razorpay_order_id = ?').get(Number(body.order_id), body.razorpay_order_id);
-      if (!order) return fail(res, 'order_mismatch', 'Order reference mismatch.', 404);
 
-      if (order.payment_status !== 'paid') {
-        const items = JSON.parse(order.items_json || '[]');
-        for (const item of items) {
-          if (!decrementProductAndVariantStock(item.product_id, item.variant_id, item.quantity)) {
-            return fail(res, 'stock_conflict', `Insufficient stock for ${item.name}.`, 409);
+      let result;
+      try {
+        result = withTx(() => {
+          const order = db.prepare('SELECT * FROM orders WHERE id = ? AND razorpay_order_id = ?').get(Number(body.order_id), body.razorpay_order_id);
+          if (!order) {
+            const err = new Error('Order reference mismatch.');
+            err.httpStatus = 404;
+            err.code = 'order_mismatch';
+            throw err;
           }
-        }
-        const now = new Date().toISOString();
-        db.prepare("UPDATE orders SET status = 'processing', payment_status = 'paid', razorpay_payment_id = ?, razorpay_signature = ?, updated_at = ? WHERE id = ?").run(
-          body.razorpay_payment_id,
-          body.razorpay_signature,
-          now,
-          order.id,
-        );
-        db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, is_public, actor_name, created_at) VALUES (?, ?, ?, ?, 1, ?, ?)').run(
-          order.id,
-          'pending',
-          'processing',
-          `Razorpay payment verified (${body.razorpay_payment_id}).`,
-          'Razorpay Gateway',
-          now,
-        );
+          const expectedPaise = Math.round(Number(order.grand_total) * 100);
+          if (body.amount_paise !== undefined && Number(body.amount_paise) !== expectedPaise) {
+            const err = new Error('Payment amount does not match order total.');
+            err.httpStatus = 400;
+            err.code = 'amount_mismatch';
+            throw err;
+          }
+          if (body.currency !== undefined && String(body.currency).toUpperCase() !== 'INR') {
+            const err = new Error('Unsupported payment currency.');
+            err.httpStatus = 400;
+            err.code = 'currency_mismatch';
+            throw err;
+          }
+
+          if (order.payment_status !== 'paid') {
+            const items = JSON.parse(order.items_json || '[]');
+            for (const item of items) {
+              if (!decrementProductAndVariantStock(item.product_id, item.variant_id, item.quantity)) {
+                const err = new Error(`Insufficient stock for ${item.name}.`);
+                err.httpStatus = 409;
+                err.code = 'stock_conflict';
+                throw err;
+              }
+            }
+            const now = new Date().toISOString();
+            db.prepare("UPDATE orders SET status = 'processing', payment_status = 'paid', razorpay_payment_id = ?, razorpay_signature = ?, updated_at = ? WHERE id = ?").run(
+              body.razorpay_payment_id,
+              body.razorpay_signature,
+              now,
+              order.id,
+            );
+            db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, is_public, actor_name, created_at) VALUES (?, ?, ?, ?, 1, ?, ?)').run(
+              order.id,
+              order.status,
+              'processing',
+              `Razorpay payment verified (${body.razorpay_payment_id}).`,
+              'Razorpay Gateway',
+              now,
+            );
+          }
+          const cart = loadCart(req);
+          db.prepare('DELETE FROM carts WHERE cart_token = ?').run(cart.cart_token);
+          return { verified: true, order_id: order.id, order_number: order.order_number, status: 'processing', payment_status: 'paid' };
+        });
+      } catch (err) {
+        if (err.httpStatus) return fail(res, err.code || 'verify_failed', err.message, err.httpStatus);
+        throw err;
       }
-      const cart = loadCart(req);
-      db.prepare('DELETE FROM carts WHERE cart_token = ?').run(cart.cart_token);
-      return ok(res, { verified: true, order_id: order.id, order_number: order.order_number, status: 'processing' });
+
+      return ok(res, result);
     }
 
     if (req.method === 'POST' && route === '/webhooks/razorpay') {
@@ -990,10 +1256,95 @@ const server = http.createServer(async (req, res) => {
       const sig = String(req.headers['x-razorpay-signature'] || '');
       const secrets = getSecrets();
       if (!verifyWebhookSignature(raw, sig, secrets.webhook_secret)) {
+        logStructured('warn', 'razorpay_webhook_bad_sig', { ip });
         return fail(res, 'invalid_webhook_signature', 'Webhook signature mismatch.', 401);
       }
-      const payload = JSON.parse(raw);
-      return ok(res, { received: true, event: payload.event || 'unknown' });
+      let payload;
+      try {
+        payload = JSON.parse(raw);
+      } catch {
+        return fail(res, 'invalid_json', 'Malformed webhook payload.', 400);
+      }
+      const event = String(payload.event || 'unknown');
+      const eventId = String(req.headers['x-razorpay-event-id'] || payload.event_id || crypto.createHash('sha256').update(raw).digest('hex'));
+      const entity = payload?.payload?.payment?.entity || payload?.payload?.refund?.entity || {};
+      const rzpOid = sanitizeText(entity.order_id || '');
+      const now = new Date().toISOString();
+
+      try {
+        const outcome = withTx(() => {
+          const seen = db.prepare('SELECT 1 FROM webhook_events WHERE event_id = ?').get(eventId);
+          if (seen) return { received: true, event, duplicate: true };
+          db.prepare('INSERT INTO webhook_events (event_id, event_type, processed_at) VALUES (?, ?, ?)').run(eventId, event, now);
+
+          const order = rzpOid ? db.prepare('SELECT * FROM orders WHERE razorpay_order_id = ?').get(rzpOid) : null;
+          if (!order) return { received: true, event, matched_order: false };
+
+          if (event === 'payment.captured') {
+            if (entity.currency && String(entity.currency).toUpperCase() !== 'INR') {
+              return { received: true, event, ignored: 'currency_mismatch' };
+            }
+            if (entity.amount !== undefined && Number(entity.amount) !== Math.round(Number(order.grand_total) * 100)) {
+              logStructured('warn', 'webhook_amount_mismatch', { order_id: order.id, got: entity.amount });
+              return { received: true, event, ignored: 'amount_mismatch' };
+            }
+            if (order.payment_status !== 'paid') {
+              for (const item of JSON.parse(order.items_json || '[]')) {
+                if (!decrementProductAndVariantStock(item.product_id, item.variant_id, item.quantity)) {
+                  const err = new Error(`Insufficient stock for ${item.name} during webhook capture.`);
+                  err.httpStatus = 409;
+                  err.code = 'stock_conflict';
+                  throw err;
+                }
+              }
+              db.prepare("UPDATE orders SET status = 'processing', payment_status = 'paid', razorpay_payment_id = ?, updated_at = ? WHERE id = ?").run(
+                sanitizeText(entity.id || ''),
+                now,
+                order.id,
+              );
+              db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, is_public, actor_name, created_at) VALUES (?, ?, ?, ?, 1, ?, ?)').run(
+                order.id,
+                order.status,
+                'processing',
+                'Payment captured via Razorpay webhook.',
+                'Razorpay Webhook',
+                now,
+              );
+            }
+          } else if (event === 'payment.failed' && order.payment_status !== 'paid') {
+            db.prepare("UPDATE orders SET payment_status = 'failed', updated_at = ? WHERE id = ?").run(now, order.id);
+            db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, is_public, actor_name, created_at) VALUES (?, ?, ?, ?, 1, ?, ?)').run(
+              order.id,
+              order.status,
+              order.status,
+              'Payment failed via Razorpay webhook.',
+              'Razorpay Webhook',
+              now,
+            );
+          } else if (event === 'refund.processed' && order.status !== 'refunded') {
+            const wasStockDeducted = order.payment_status === 'paid' || order.payment_method === 'cod';
+            if (wasStockDeducted && order.status !== 'cancelled') {
+              for (const item of JSON.parse(order.items_json || '[]')) {
+                restoreProductAndVariantStock(item.product_id, item.variant_id, item.quantity);
+              }
+            }
+            db.prepare("UPDATE orders SET status = 'refunded', payment_status = 'refunded', updated_at = ? WHERE id = ?").run(now, order.id);
+            db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, is_public, actor_name, created_at) VALUES (?, ?, ?, ?, 1, ?, ?)').run(
+              order.id,
+              order.status,
+              'refunded',
+              'Refund processed via Razorpay webhook.',
+              'Razorpay Webhook',
+              now,
+            );
+          }
+          return { received: true, event, matched_order: true, order_id: order.id };
+        });
+        return ok(res, outcome);
+      } catch (err) {
+        if (err.httpStatus) return fail(res, err.code || 'webhook_error', err.message, err.httpStatus);
+        throw err;
+      }
     }
 
     if (req.method === 'POST' && route === '/orders/track') {
@@ -1059,22 +1410,38 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       const reason = sanitizeText(body.reason || 'Customer requested cancellation');
       const now = new Date().toISOString();
-      if (order.status !== 'pending') {
-        for (const item of JSON.parse(order.items_json || '[]')) {
-          restoreProductAndVariantStock(item.product_id, item.variant_id, item.quantity);
-        }
+      try {
+        const updatedOrder = withTx(() => {
+          const upd = db
+            .prepare("UPDATE orders SET status = 'cancelled', updated_at = ? WHERE id = ? AND user_id = ? AND status IN ('pending', 'processing', 'on-hold')")
+            .run(now, id, user.id);
+          if (upd.changes === 0) {
+            const err = new Error('Order cannot be cancelled in its current status.');
+            err.httpStatus = 409;
+            err.code = 'cannot_cancel';
+            throw err;
+          }
+          if (order.payment_status === 'paid' || order.payment_method === 'cod') {
+            for (const item of JSON.parse(order.items_json || '[]')) {
+              restoreProductAndVariantStock(item.product_id, item.variant_id, item.quantity);
+            }
+          }
+          db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, is_public, actor_id, actor_name, created_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?)').run(
+            id,
+            order.status,
+            'cancelled',
+            reason,
+            user.id,
+            user.name,
+            now,
+          );
+          return db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
+        });
+        return ok(res, serializeOrder(updatedOrder, true));
+      } catch (err) {
+        if (err.httpStatus) return fail(res, err.code, err.message, err.httpStatus);
+        throw err;
       }
-      db.prepare("UPDATE orders SET status = 'cancelled', updated_at = ? WHERE id = ?").run(now, id);
-      db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, is_public, actor_id, actor_name, created_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?)').run(
-        id,
-        order.status,
-        'cancelled',
-        reason,
-        user.id,
-        user.name,
-        now,
-      );
-      return ok(res, serializeOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(id), true));
     }
 
     // ── ADMIN ENDPOINTS ──
@@ -1359,26 +1726,37 @@ const server = http.createServer(async (req, res) => {
       if (!ord) return fail(res, 'order_not_found', 'Order not found.', 404);
       const body = await readJson(req);
       const toStatus = sanitizeText(body.status);
+      if (!isValidOrderTransition(ord.status, toStatus)) {
+        return fail(res, 'invalid_transition', `Cannot transition order from '${ord.status}' to '${toStatus}'.`, 422);
+      }
       const now = new Date().toISOString();
-      db.prepare('UPDATE orders SET status = ?, tracking_number = ?, courier_name = ?, updated_at = ? WHERE id = ?').run(
-        toStatus,
-        body.tracking_number !== undefined ? sanitizeText(body.tracking_number) : ord.tracking_number,
-        body.courier_name !== undefined ? sanitizeText(body.courier_name) : ord.courier_name,
-        now,
-        id,
-      );
-      db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, is_public, actor_id, actor_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
-        id,
-        ord.status,
-        toStatus,
-        sanitizeText(body.note || `Updated to ${toStatus}`),
-        body.is_public === false ? 0 : 1,
-        user.id,
-        user.name,
-        now,
-      );
+      const updated = withTx(() => {
+        db.prepare('UPDATE orders SET status = ?, tracking_number = ?, courier_name = ?, updated_at = ? WHERE id = ?').run(
+          toStatus,
+          body.tracking_number !== undefined ? sanitizeText(body.tracking_number) : ord.tracking_number,
+          body.courier_name !== undefined ? sanitizeText(body.courier_name) : ord.courier_name,
+          now,
+          id,
+        );
+        if (toStatus === 'cancelled' && ord.status !== 'cancelled' && (ord.payment_status === 'paid' || ord.payment_method === 'cod')) {
+          for (const item of JSON.parse(ord.items_json || '[]')) {
+            restoreProductAndVariantStock(item.product_id, item.variant_id, item.quantity);
+          }
+        }
+        db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, is_public, actor_id, actor_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
+          id,
+          ord.status,
+          toStatus,
+          sanitizeText(body.note || `Updated to ${toStatus}`),
+          body.is_public === false ? 0 : 1,
+          user.id,
+          user.name,
+          now,
+        );
+        return db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
+      });
       logActivity(user, 'status_change', 'order', id, `Order #${ord.order_number} -> ${toStatus}`, ip);
-      return ok(res, serializeOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(id)));
+      return ok(res, serializeOrder(updated));
     }
     const adminOrdRefund = route.match(/^\/admin\/orders\/(\d+)\/refund$/);
     if (adminOrdRefund && req.method === 'POST') {
@@ -1387,21 +1765,35 @@ const server = http.createServer(async (req, res) => {
       const id = Number(adminOrdRefund[1]);
       const ord = db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
       if (!ord) return fail(res, 'order_not_found', 'Order not found.', 404);
+      if (ord.status === 'refunded') return fail(res, 'already_refunded', 'Order is already refunded.', 409);
       const body = await readJson(req);
       const amount = Number(body.amount || ord.grand_total);
+      if (!Number.isFinite(amount) || amount <= 0 || amount > Number(ord.grand_total)) {
+        return fail(res, 'invalid_refund_amount', 'Refund amount must be between ₹1 and the order total.', 422);
+      }
       const now = new Date().toISOString();
-      db.prepare("UPDATE orders SET status = 'refunded', payment_status = 'refunded', updated_at = ? WHERE id = ?").run(now, id);
-      db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, actor_id, actor_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
-        id,
-        ord.status,
-        'refunded',
-        `Refunded ₹${amount}: ${sanitizeText(body.reason || 'Admin refund')}`,
-        user.id,
-        user.name,
-        now,
-      );
+      const updated = withTx(() => {
+        const upd = db.prepare("UPDATE orders SET status = 'refunded', payment_status = 'refunded', updated_at = ? WHERE id = ? AND status != 'refunded'").run(now, id);
+        if (upd.changes === 0) return null;
+        if (ord.status !== 'cancelled' && (ord.payment_status === 'paid' || ord.payment_method === 'cod')) {
+          for (const item of JSON.parse(ord.items_json || '[]')) {
+            restoreProductAndVariantStock(item.product_id, item.variant_id, item.quantity);
+          }
+        }
+        db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, actor_id, actor_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+          id,
+          ord.status,
+          'refunded',
+          `Refunded ₹${amount}: ${sanitizeText(body.reason || 'Admin refund')}`,
+          user.id,
+          user.name,
+          now,
+        );
+        return db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
+      });
+      if (!updated) return fail(res, 'already_refunded', 'Order is already refunded.', 409);
       logActivity(user, 'refund', 'order', id, `Refunded ₹${amount} on ${ord.order_number}`, ip);
-      return ok(res, serializeOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(id)));
+      return ok(res, serializeOrder(updated));
     }
 
     // Visual Homepage Builder
@@ -1529,7 +1921,11 @@ const server = http.createServer(async (req, res) => {
       const existing = db.prepare('SELECT * FROM cms_items WHERE id = ? AND item_type = ?').get(id, type);
       if (!existing) return fail(res, 'not_found', 'Item not found.', 404);
       const body = await readJson(req);
-      db.prepare('UPDATE cms_items SET title = ?, subtitle = ?, body = ?, media_url = ?, meta_json = ?, sort_order = ?, is_active = ?, updated_at = ? WHERE id = ?').run(
+      const slug = body.slug !== undefined
+        ? sanitizeText(body.slug || body.title || existing.slug).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || existing.slug
+        : existing.slug;
+      db.prepare('UPDATE cms_items SET slug = ?, title = ?, subtitle = ?, body = ?, media_url = ?, meta_json = ?, sort_order = ?, is_active = ?, updated_at = ? WHERE id = ?').run(
+        slug,
         body.title !== undefined ? sanitizeText(body.title) : existing.title,
         body.subtitle !== undefined ? sanitizeText(body.subtitle) : existing.subtitle,
         body.body !== undefined ? sanitizeRichHtml(body.body) : existing.body,
@@ -1756,32 +2152,28 @@ const server = http.createServer(async (req, res) => {
       const user = requireCap(req, res, 'ayuntra_manage_media');
       if (!user) return;
       const body = await readJson(req);
-      const fileName = sanitizeText(body.file_name || `asset-${Date.now()}.png`).replace(/[^a-zA-Z0-9._-]/g, '_');
-      const mime = String(body.mime_type || '');
-      const allowedMimes = [
-        'image/png',
-        'image/jpeg',
-        'image/webp',
-        'image/avif',
-        'image/svg+xml',
-        'video/mp4',
-        'video/webm',
-        'video/ogg',
-      ];
-      if (!allowedMimes.includes(mime)) {
-        return fail(res, 'invalid_upload', 'Unsupported file MIME type. Allowed: PNG, JPEG, WebP, AVIF, SVG, MP4, WebM, OGG.', 422);
+      const check = validateUploadMeta(body.file_name || '', body.mime_type || '');
+      if (!check.valid) {
+        return fail(res, 'invalid_upload', check.message, 422);
       }
-      const buf = Buffer.from(String(body.base64_data || ''), 'base64');
+      let buf = Buffer.from(String(body.base64_data || ''), 'base64');
       if (buf.length === 0 || buf.length > 25 * 1024 * 1024) {
         return fail(res, 'invalid_upload', 'File must be between 1 byte and 25 MB.', 422);
       }
-      const storedName = `${Date.now()}-${fileName}`;
-      fs.writeFileSync(path.join(UPLOADS_DIR, storedName), buf);
+      if (check.ext === '.svg') {
+        buf = sanitizeSvgBuffer(buf);
+      }
+      const storedName = `${Date.now()}-${check.fileName}`;
+      const targetPath = path.resolve(UPLOADS_DIR, storedName);
+      if (!targetPath.startsWith(path.resolve(UPLOADS_DIR) + path.sep)) {
+        return fail(res, 'invalid_upload', 'Invalid storage path.', 422);
+      }
+      fs.writeFileSync(targetPath, buf);
       const fileUrl = `http://127.0.0.1:${PORT}/uploads/${storedName}`;
       const info = db
         .prepare('INSERT INTO media_assets (file_name, url, mime_type, file_size, alt_text, uploaded_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(fileName, fileUrl, mime, buf.length, sanitizeText(body.alt_text || fileName), user.id, new Date().toISOString());
-      logActivity(user, 'create', 'media', info.lastInsertRowid, `Uploaded ${fileName}`, ip);
+        .run(check.fileName, fileUrl, check.mime, buf.length, sanitizeText(body.alt_text || check.fileName), user.id, new Date().toISOString());
+      logActivity(user, 'create', 'media', info.lastInsertRowid, `Uploaded ${check.fileName}`, ip);
       return ok(res, db.prepare('SELECT * FROM media_assets WHERE id = ?').get(info.lastInsertRowid), undefined, 201);
     }
     const mediaIdMatch = route.match(/^\/admin\/media\/(\d+)$/);
@@ -1844,8 +2236,53 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       const pub = getSettings();
       const sec = getSecrets();
-      for (const k of ['brand_name', 'tagline', 'logo_url', 'favicon_url', 'brand_icon', 'announcement_text', 'support_email', 'support_phone', 'razorpay_key_id', 'seo_default_title', 'seo_default_description']) {
+      for (const k of [
+        'brand_name',
+        'tagline',
+        'logo_url',
+        'footer_logo_url',
+        'favicon_url',
+        'brand_icon',
+        'announcement_text',
+        'support_email',
+        'support_phone',
+        'office_address',
+        'footer_promise_title',
+        'footer_description',
+        'footer_closing_line',
+        'footer_quick_links_heading',
+        'footer_policies_heading',
+        'copyright_text',
+        'razorpay_key_id',
+        'seo_default_title',
+        'seo_default_description',
+      ]) {
         if (body[k] !== undefined) pub[k] = sanitizeText(body[k]);
+      }
+      if (Array.isArray(body.footer_quick_links)) {
+        pub.footer_quick_links = body.footer_quick_links
+          .map((q, idx) => ({
+            id: sanitizeText(q?.id || `ql-${Date.now()}-${idx}`),
+            label: sanitizeText(q?.label || ''),
+            url: sanitizeText(q?.url || '/'),
+            is_active: q?.is_active !== false,
+          }))
+          .filter((q) => q.label.length > 0);
+      }
+      if (Array.isArray(body.social_links)) {
+        const allowedPlatforms = ['youtube', 'facebook', 'instagram', 'threads', 'whatsapp', 'twitter', 'linkedin'];
+        pub.social_links = body.social_links
+          .map((s, idx) => {
+            const plat = sanitizeText(s?.platform || 'instagram').toLowerCase();
+            return {
+              id: sanitizeText(s?.id || `soc-${Date.now()}-${idx}`),
+              platform: allowedPlatforms.includes(plat) ? plat : 'instagram',
+              label: sanitizeText(s?.label || plat),
+              url: sanitizeText(s?.url || ''),
+              is_active: s?.is_active !== false,
+            };
+          })
+          .filter((s) => s.url.length > 0);
       }
       if (body.cod_enabled !== undefined) pub.cod_enabled = Boolean(body.cod_enabled);
       if (body.razorpay_enabled !== undefined) pub.razorpay_enabled = Boolean(body.razorpay_enabled);
@@ -1873,19 +2310,19 @@ const server = http.createServer(async (req, res) => {
       else rows = db.prepare("SELECT id, name, email, phone, created_at FROM users WHERE role = 'customer'").all();
       const headers = rows.length ? Object.keys(rows[0]) : ['id'];
       const csv = [headers.join(','), ...rows.map((r) => headers.map((h) => `"${String(r[h] ?? '').replace(/"/g, '""')}"`).join(','))].join('\n');
-      res.writeHead(200, {
-        'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `attachment; filename="ayuntra-${entity}.csv"`,
-        'Access-Control-Allow-Origin': '*',
-      });
+    res.writeHead(200, {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="ayuntra-${entity}.csv"`,
+      ...securityHeaders(req),
+    });
       res.end(csv);
       return;
     }
 
     return fail(res, 'not_found', `Route ${req.method} ${route} not found.`, 404);
   } catch (err) {
-    console.error('[dev-api error]', err);
-    return fail(res, 'internal_error', err.message || 'Server error', 500);
+    logStructured('error', 'unhandled_api_error', { method: req.method, route, error: err?.message });
+    return fail(res, 'internal_error', IS_PROD ? 'An unexpected server error occurred.' : err?.message || 'Server error', 500);
   }
 });
 

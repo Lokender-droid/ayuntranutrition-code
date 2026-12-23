@@ -165,3 +165,100 @@ export function verifyWebhookSignature(rawBody, signature, secret) {
   const b = Buffer.from(String(signature));
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
+
+export function hashToken(token) {
+  return crypto.createHash('sha256').update(String(token || '')).digest('hex');
+}
+
+export function parseCookies(header) {
+  const out = {};
+  if (!header || typeof header !== 'string') return out;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) {
+      try {
+        out[key] = decodeURIComponent(val);
+      } catch {
+        out[key] = val;
+      }
+    }
+  }
+  return out;
+}
+
+const EXT_MIME_MAP = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
+  '.svg': 'image/svg+xml',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.ogg': 'video/ogg',
+};
+
+const BLOCKED_EXTS = ['.php', '.phtml', '.phar', '.js', '.mjs', '.cjs', '.html', '.htm', '.exe', '.sh', '.bat', '.cmd', '.ps1'];
+
+export function validateUploadMeta(fileName, mimeType) {
+  const cleanName = String(fileName || '').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const lower = cleanName.toLowerCase();
+  for (const bad of BLOCKED_EXTS) {
+    if (lower.endsWith(bad) || lower.includes(`${bad}.`)) {
+      return { valid: false, message: 'Executable or script files are strictly forbidden.' };
+    }
+  }
+  const dotIdx = lower.lastIndexOf('.');
+  const ext = dotIdx >= 0 ? lower.slice(dotIdx) : '';
+  const expectedMime = EXT_MIME_MAP[ext];
+  if (!expectedMime || expectedMime !== String(mimeType || '')) {
+    return { valid: false, message: 'File extension does not match allowed MIME type (PNG, JPEG, WebP, AVIF, SVG, MP4, WebM, OGG).' };
+  }
+  return { valid: true, fileName: cleanName, ext, mime: expectedMime };
+}
+
+export function sanitizeSvgBuffer(buf) {
+  const clean = buf
+    .toString('utf8')
+    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+    .replace(/<foreignObject[\s\S]*?>[\s\S]*?<\/foreignObject>/gi, '')
+    .replace(/\son\w+\s*=\s*(['"]).*?\1/gi, '')
+    .replace(/\son\w+\s*=\s*[^\s>]+/gi, '')
+    .replace(/javascript:/gi, '');
+  return Buffer.from(clean, 'utf8');
+}
+
+export const ORDER_STATUS_TRANSITIONS = {
+  pending: ['processing', 'on-hold', 'cancelled', 'failed', 'refunded'],
+  'on-hold': ['processing', 'cancelled', 'failed', 'refunded'],
+  processing: ['shipped', 'completed', 'delivered', 'on-hold', 'cancelled', 'refunded'],
+  shipped: ['delivered', 'completed', 'refunded'],
+  delivered: ['completed', 'refunded'],
+  completed: ['refunded'],
+  failed: ['pending', 'processing', 'cancelled'],
+  cancelled: [],
+  refunded: [],
+};
+
+export function isValidOrderTransition(fromStatus, toStatus) {
+  if (!toStatus || !Object.prototype.hasOwnProperty.call(ORDER_STATUS_TRANSITIONS, toStatus)) return false;
+  if (fromStatus === toStatus) return true;
+  return (ORDER_STATUS_TRANSITIONS[fromStatus] || []).includes(toStatus);
+}
+
+export function logStructured(level, event, meta = {}) {
+  const safe = {};
+  for (const [k, v] of Object.entries(meta || {})) {
+    if (/secret|password|token|authorization|signature/i.test(k)) {
+      safe[k] = '[REDACTED]';
+    } else {
+      safe[k] = v;
+    }
+  }
+  const line = JSON.stringify({ ts: new Date().toISOString(), level, event, ...safe });
+  if (level === 'error') console.error(line);
+  else console.log(line);
+}

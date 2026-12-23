@@ -14,9 +14,10 @@ deploy/dist/
 *.pem
 *.key
 
-# Local dev SQLite DB
+# Local dev SQLite DB & runtime uploads
 dev-api/*.db
 dev-api/*.sqlite*
+dev-api/uploads/
 
 # Playwright & QA output
 playwright-report/
