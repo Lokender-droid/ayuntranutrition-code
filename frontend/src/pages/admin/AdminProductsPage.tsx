@@ -23,7 +23,6 @@ import {
 } from 'lucide-react';
 import { apiRequest, formatApiError, formatINR, organizeDescriptionHtml } from '../../lib/api';
 import { ICON_OPTIONS } from '../../lib/icons';
-import { useCategories } from '../../hooks/useBootstrap';
 import { useToast } from '../../context/ToastContext';
 import { Modal } from '../../components/ui/Modal';
 import { Badge } from '../../components/ui/Badge';
@@ -39,7 +38,6 @@ import type {
 export const AdminProductsPage: React.FC = () => {
   const qc = useQueryClient();
   const { pushToast } = useToast();
-  const { data: categories = [] } = useCategories();
 
   const [search, setSearch] = useState('');
   const [showTrash, setShowTrash] = useState(false);
@@ -638,18 +636,6 @@ export const AdminProductsPage: React.FC = () => {
                   onChange={(e) => setEditing({ ...editing, sku: e.target.value })}
                   className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm"
                 />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Category</label>
-                <select
-                  value={(editing as Product & { category_ids?: number[] }).category_ids?.[0] || editing.categories?.[0]?.id || 1}
-                  onChange={(e) => setEditing({ ...editing, category_ids: [Number(e.target.value)] } as Partial<Product>)}
-                  className="w-full min-h-[42px] rounded-xl border border-[#D4CBB8] px-3 text-sm bg-white"
-                >
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
               </div>
               <div>
                 <label className="block text-xs font-semibold mb-1">Regular Price (₹)</label>

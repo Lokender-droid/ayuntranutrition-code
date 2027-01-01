@@ -4,7 +4,6 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { ArrowRight, CheckCircle2, Quote, Sparkles, Star } from 'lucide-react';
 import type {
-  Category,
   ClinicalMetricItem,
   CmsItem,
   HeroStatItem,
@@ -20,6 +19,9 @@ import { ProductCard } from '../ui/ProductCard';
 import { Accordion } from '../ui/Accordion';
 import { OptimizedImage } from '../ui/OptimizedImage';
 import { MediaDisplay } from '../ui/MediaDisplay';
+import { GsapRitualShowcase } from './GsapRitualShowcase';
+import { GsapBrandStoryShowcase } from './GsapBrandStoryShowcase';
+import { Promo3DStackShowcase } from './Promo3DStackShowcase';
 import { DynamicIcon } from '../../lib/icons';
 import { apiRequest } from '../../lib/api';
 import { useToast } from '../../context/ToastContext';
@@ -28,7 +30,6 @@ gsap.registerPlugin(ScrollTrigger);
 
 interface RendererProps {
   sections: HomepageSection[];
-  categories: Category[];
   featuredProducts: Product[];
   testimonials: CmsItem[];
   faqs: CmsItem[];
@@ -106,14 +107,6 @@ function getProductGridClass(count: number): string {
   return 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 lg:gap-6';
 }
 
-function getCategoryGridClass(count: number): string {
-  if (count <= 1) return 'grid grid-cols-1 max-w-xs mx-auto gap-4';
-  if (count === 2) return 'grid grid-cols-2 max-w-xl mx-auto gap-4';
-  if (count === 3) return 'grid grid-cols-1 sm:grid-cols-3 max-w-4xl mx-auto gap-4 sm:gap-6';
-  if (count === 4) return 'grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5';
-  return 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5 sm:gap-4';
-}
-
 const SectionAddonsGrid: React.FC<{ addons?: SectionAddonBlock[]; isDark?: boolean }> = ({ addons, isDark }) => {
   if (!addons || addons.length === 0) return null;
   const colsClass =
@@ -186,7 +179,6 @@ const SectionAddonsGrid: React.FC<{ addons?: SectionAddonBlock[]; isDark?: boole
 
 export const HomepageSectionRenderer: React.FC<RendererProps> = ({
   sections,
-  categories,
   featuredProducts,
   testimonials,
   faqs,
@@ -232,7 +224,7 @@ export const HomepageSectionRenderer: React.FC<RendererProps> = ({
 
   return (
     <div ref={containerRef} className="overflow-x-clip">
-      {sections.map((section) => {
+      {sections.map((section, idx) => {
         const c = section.content || {};
         const bg = c.background_color || '#FBF9F5';
         const isDark = isDarkColor(bg);
@@ -240,6 +232,7 @@ export const HomepageSectionRenderer: React.FC<RendererProps> = ({
         const mediaLeft = c.media_position === 'left';
         const mediaFitClass = c.media_fit === 'contain' ? 'object-contain bg-white/5 p-3' : 'object-cover';
 
+        const sectionNode = (() => {
         switch (section.section_key) {
           case 'hero_banner': {
             const heroStats = c.hero_stats && c.hero_stats.length > 0 ? c.hero_stats : DEFAULT_HERO_STATS;
@@ -444,143 +437,24 @@ export const HomepageSectionRenderer: React.FC<RendererProps> = ({
           }
 
           case 'category_grid':
-            return (
-              <section
-                key={section.id}
-                style={{ backgroundColor: bg }}
-                className={`py-14 sm:py-20 ${isDark ? 'text-[#FBF9F5]' : 'text-[#0F241D]'}`}
-              >
-                <div className="container-page gsap-reveal">
-                  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-9">
-                    <div>
-                      {c.badge && (
-                        <span className={`inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.16em] ${isDark ? 'text-[#E5BA68]' : 'text-[#9F5B2A]'}`}>
-                          {c.icon && <DynamicIcon name={c.icon} className="h-3.5 w-3.5" />}
-                          {c.badge}
-                        </span>
-                      )}
-                      <h2 className="font-display text-2xl sm:text-3xl lg:text-4xl font-bold mt-1.5">
-                        {c.heading}
-                      </h2>
-                      {c.description && (
-                        <p className={`text-sm sm:text-base mt-2 max-w-2xl ${isDark ? 'text-[#D6E4DD]' : 'text-[#4D5E57]'}`}>
-                          {c.description}
-                        </p>
-                      )}
-                    </div>
-                    <Link
-                      to={c.cta_primary_url || '/shop'}
-                      className={`text-sm font-bold inline-flex items-center gap-1.5 shrink-0 ${
-                        isDark ? 'text-[#E5BA68] hover:text-white' : 'text-[#0F241D] hover:text-[#9F5B2A]'
-                      }`}
-                    >
-                      {c.cta_primary_label || 'Explore All'} <ArrowRight className="h-4 w-4" />
-                    </Link>
-                  </div>
-
-                  <div className={getCategoryGridClass(categories.length)}>
-                    {categories.map((cat) => (
-                      <Link
-                        key={cat.id}
-                        to={`/category/${cat.slug}`}
-                        className="group rounded-3xl border border-[#E6DEC8] bg-white p-3.5 hover:border-[#0F241D] hover:shadow-lg transition-all flex flex-col"
-                      >
-                        <div className="aspect-[5/4] rounded-2xl overflow-hidden bg-[#EFE7D8]">
-                          <OptimizedImage
-                            src={cat.image_url || '/images/cat-adaptogens.svg'}
-                            alt={cat.name}
-                            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                          />
-                        </div>
-                        <div className="mt-3.5 px-1">
-                          <h3 className="font-display text-sm sm:text-base font-bold text-[#0F241D] group-hover:text-[#9F5B2A] flex items-center gap-1.5">
-                            {cat.icon && <DynamicIcon name={cat.icon} className="h-3.5 w-3.5 shrink-0 text-[#9F5B2A]" />}
-                            <span className="truncate">{cat.name}</span>
-                          </h3>
-                          <p className="text-xs text-[#4D5E57] mt-0.5">
-                            {cat.count > 0 ? `${cat.count} Formulations` : 'Explore Collection'}
-                          </p>
-                        </div>
-                      </Link>
-                    ))}
-                  </div>
-                  <SectionAddonsGrid addons={c.addons} isDark={isDark} />
-                </div>
-              </section>
-            );
+            return null;
 
           case 'promo_banner':
             return (
-              <section key={section.id} style={{ backgroundColor: bg }} className="py-12 sm:py-16">
-                <div className="container-page gsap-reveal">
-                  <div
-                    className={`relative overflow-hidden rounded-[2rem] border p-6 sm:p-10 lg:p-14 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center shadow-sm ${
-                      isDark
-                        ? 'border-white/15 bg-black/20 text-[#FBF9F5]'
-                        : 'border-[#E2D8C4] bg-white text-[#0F241D]'
-                    }`}
-                  >
-                    <div
-                      className={`${
-                        hasMedia ? (mediaLeft ? 'lg:col-span-7 lg:order-2' : 'lg:col-span-7') : 'lg:col-span-12'
-                      } space-y-5`}
-                    >
-                      {c.badge && (
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0F241D] px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-[#E5BA68]">
-                          <DynamicIcon name={c.icon || 'Sparkles'} className="h-3.5 w-3.5" />
-                          {c.badge}
-                        </span>
-                      )}
-                      <h2 className="font-display text-2xl sm:text-4xl lg:text-[42px] font-bold leading-[1.12]">
-                        {c.heading}
-                      </h2>
-                      {c.description && (
-                        <p className={`text-sm sm:text-base max-w-xl leading-relaxed ${isDark ? 'text-[#D6E4DD]' : 'text-[#4D5E57]'}`}>
-                          {c.description}
-                        </p>
-                      )}
-                      <div className="flex flex-wrap gap-3 pt-1">
-                        {c.cta_primary_label && (
-                          <Link
-                            to={c.cta_primary_url || '/shop'}
-                            className="min-h-[48px] inline-flex items-center gap-2 rounded-full bg-[#0F241D] px-7 py-3 text-sm font-bold text-[#FBF9F5] hover:bg-[#193A2F] shadow-md transition-colors"
-                          >
-                            <span>{c.cta_primary_label}</span>
-                            <ArrowRight className="h-4 w-4 text-[#E5BA68]" />
-                          </Link>
-                        )}
-                        {c.cta_secondary_label && (
-                          <Link
-                            to={c.cta_secondary_url || '/about'}
-                            className="min-h-[48px] inline-flex items-center gap-2 rounded-full border border-[#D4CBB8] px-6 py-3 text-sm font-semibold hover:bg-[#FBF9F5] transition-colors"
-                          >
-                            {c.cta_secondary_label}
-                          </Link>
-                        )}
-                      </div>
+              <React.Fragment key={section.id}>
+                <Promo3DStackShowcase
+                  sectionId={section.id}
+                  content={c}
+                  products={featuredProducts}
+                />
+                {c.addons && c.addons.length > 0 && (
+                  <div style={{ backgroundColor: bg }} className="pb-12">
+                    <div className="container-page">
+                      <SectionAddonsGrid addons={c.addons} isDark={isDark} />
                     </div>
-
-                    {hasMedia && (
-                      <div className={`${mediaLeft ? 'lg:col-span-5 lg:order-1' : 'lg:col-span-5'}`}>
-                        <div className="relative rounded-3xl overflow-hidden bg-[#F7F3EA] border border-[#E6DEC8] shadow-xl">
-                          <MediaDisplay
-                            mediaType={c.media_type}
-                            imageUrl={c.image_url || '/images/prod-stack.svg'}
-                            videoUrl={c.video_url}
-                            posterUrl={c.video_poster || c.image_url}
-                            autoplay={c.video_autoplay ?? true}
-                            muted={c.video_muted ?? true}
-                            loop={c.video_loop ?? true}
-                            alt={c.heading || 'Promotional showcase'}
-                            className={`w-full aspect-square ${mediaFitClass}`}
-                          />
-                        </div>
-                      </div>
-                    )}
                   </div>
-                  <SectionAddonsGrid addons={c.addons} isDark={isDark} />
-                </div>
-              </section>
+                )}
+              </React.Fragment>
             );
 
           case 'clinical_story': {
@@ -922,7 +796,21 @@ export const HomepageSectionRenderer: React.FC<RendererProps> = ({
               </section>
             );
         }
+        })();
+
+        return (
+          <React.Fragment key={section.id}>
+            {idx === 2 && <GsapRitualShowcase products={featuredProducts} />}
+            {section.section_key === 'clinical_story' && (
+              <GsapBrandStoryShowcase products={featuredProducts} content={c} />
+            )}
+            {sectionNode}
+          </React.Fragment>
+        );
       })}
+      {sections.length > 0 && sections.length < 3 && (
+        <GsapRitualShowcase products={featuredProducts} />
+      )}
     </div>
   );
 };

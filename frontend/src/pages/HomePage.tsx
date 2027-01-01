@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiRequest } from '../lib/api';
-import { useBootstrap, useCategories, useWishlist } from '../hooks/useBootstrap';
+import { useBootstrap, useWishlist } from '../hooks/useBootstrap';
 import { HomepageSectionRenderer } from '../components/sections/HomepageSectionRenderer';
 import { SeoHead } from '../components/ui/SeoHead';
 import { useToast } from '../context/ToastContext';
@@ -9,7 +9,6 @@ import type { CmsItem, Product } from '../types/commerce';
 
 export const HomePage: React.FC = () => {
   const { data: bootstrap } = useBootstrap();
-  const { data: categories = [] } = useCategories();
   const { wishlistIds, toggle } = useWishlist();
   const { pushToast } = useToast();
 
@@ -54,7 +53,6 @@ export const HomePage: React.FC = () => {
       />
       <HomepageSectionRenderer
         sections={bootstrap?.sections || []}
-        categories={categories}
         featuredProducts={featuredProducts}
         testimonials={testimonials}
         faqs={faqs}

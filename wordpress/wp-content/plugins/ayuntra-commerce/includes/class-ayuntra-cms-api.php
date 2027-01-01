@@ -657,10 +657,93 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
 
     public function admin_analytics(): WP_REST_Response {
         global $wpdb;
-        $logs = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}ayuntra_activity_logs ORDER BY id DESC LIMIT 10", ARRAY_A);
+        $logs = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}ayuntra_activity_logs ORDER BY id DESC LIMIT 12", ARRAY_A);
+        $last_seen_id = (int) get_option('ayuntra_admin_last_seen_order_id', 0);
+        $total_revenue = 0.0;
+        $total_orders = 0;
+        $unseen_count = 0;
+        $pending_count = 0;
+        $processing_count = 0;
+        $recent_orders = [];
+        $low_stock_products = [];
+        $total_products = 0;
+
+        if (function_exists('wc_get_orders')) {
+            $orders = wc_get_orders(['limit' => 200, 'orderby' => 'date', 'order' => 'DESC']);
+            $total_orders = count($orders);
+            foreach ($orders as $idx => $order) {
+                $status = $order->get_status();
+                if (!in_array($status, ['cancelled', 'refunded'], true)) {
+                    $total_revenue += (float) $order->get_total();
+                }
+                if ((int) $order->get_id() > $last_seen_id) {
+                    $unseen_count++;
+                }
+                if ($status === 'pending') {
+                    $pending_count++;
+                } elseif ($status === 'processing') {
+                    $processing_count++;
+                }
+                if ($idx < 8) {
+                    $items = array_values($order->get_items());
+                    $item_count = 0;
+                    foreach ($items as $it) {
+                        $item_count += (int) $it->get_quantity();
+                    }
+                    $first = !empty($items) ? $items[0] : null;
+                    $first_name = $first ? $first->get_name() : 'Order items';
+                    $summary = count($items) > 1
+                        ? sprintf('%s + %d more', $first_name, count($items) - 1)
+                        : ($first && $first->get_quantity() > 1 ? sprintf('%s × %d', $first_name, $first->get_quantity()) : $first_name);
+                    $pay_status = $order->is_paid()
+                        ? 'paid'
+                        : ((string) $order->get_meta('_ayuntra_payment_status') ?: ($order->get_payment_method() === 'cod' ? 'cod_pending' : 'awaiting_payment'));
+                    $cname = trim($order->get_billing_first_name() . ' ' . $order->get_billing_last_name());
+                    $recent_orders[] = [
+                        'id'             => $order->get_id(),
+                        'order_number'   => $order->get_order_number(),
+                        'customer_name'  => $cname !== '' ? $cname : ($order->get_billing_email() ?: 'Guest Customer'),
+                        'customer_email' => $order->get_billing_email(),
+                        'customer_phone' => $order->get_billing_phone(),
+                        'status'         => $status,
+                        'payment_method' => $order->get_payment_method(),
+                        'payment_status' => $pay_status,
+                        'grand_total'    => (float) $order->get_total(),
+                        'item_count'     => $item_count,
+                        'items_summary'  => $summary,
+                        'created_at'     => $order->get_date_created() ? $order->get_date_created()->date('c') : current_time('c'),
+                        'is_new'         => (int) $order->get_id() > $last_seen_id,
+                    ];
+                }
+            }
+        }
+
+        if (function_exists('wc_get_products')) {
+            $prods = wc_get_products(['limit' => 200, 'status' => 'publish']);
+            $total_products = count($prods);
+            foreach ($prods as $p) {
+                $qty = $p->managing_stock() ? (int) $p->get_stock_quantity() : 100;
+                if ($qty < 60) {
+                    $low_stock_products[] = ['id' => $p->get_id(), 'name' => $p->get_name(), 'stock_quantity' => $qty];
+                }
+            }
+        }
+
+        $cust_count = count_users();
+        $total_customers = (int) ($cust_count['avail_roles']['customer'] ?? 0);
+
         return $this->ok([
-            'recent_logs' => $logs ?: [],
-            'timestamp'   => current_time('c'),
+            'total_revenue'           => round($total_revenue, 2),
+            'total_orders'            => $total_orders,
+            'unseen_orders_count'     => $unseen_count,
+            'pending_orders_count'    => $pending_count,
+            'processing_orders_count' => $processing_count,
+            'total_products'          => $total_products,
+            'total_customers'         => $total_customers,
+            'low_stock_products'      => $low_stock_products,
+            'recent_orders'           => $recent_orders,
+            'recent_logs'             => $logs ?: [],
+            'timestamp'               => current_time('c'),
         ]);
     }
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '../lib/api';
-import type { BootstrapPayload, Category } from '../types/commerce';
+import type { BootstrapPayload } from '../types/commerce';
 import { useAuth } from '../context/AuthContext';
 
 const GUEST_WISHLIST_KEY = 'ayuntra_guest_wishlist';
@@ -32,14 +32,6 @@ export function useBootstrap() {
   return useQuery({
     queryKey: ['bootstrap'],
     queryFn: async () => (await apiRequest<BootstrapPayload>('/bootstrap')).data,
-    staleTime: 60_000,
-  });
-}
-
-export function useCategories() {
-  return useQuery({
-    queryKey: ['categories'],
-    queryFn: async () => (await apiRequest<Category[]>('/categories')).data,
     staleTime: 60_000,
   });
 }

@@ -3,8 +3,6 @@ import { createPortal } from 'react-dom';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  ChevronDown,
-  ChevronRight,
   Heart,
   Menu,
   Search,
@@ -13,10 +11,11 @@ import {
   Truck,
   User as UserIcon,
   X,
+  ChevronRight,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
-import { useBootstrap, useCategories, useWishlist } from '../../hooks/useBootstrap';
+import { useBootstrap, useWishlist } from '../../hooks/useBootstrap';
 import { DynamicIcon } from '../../lib/icons';
 
 interface HeaderProps {
@@ -25,17 +24,14 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({ onOpenSearch }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [megaOpen, setMegaOpen] = useState(false);
   const location = useLocation();
   const { user, hasCapability } = useAuth();
   const { itemCount, setDrawerOpen } = useCart();
   const { data: bootstrap } = useBootstrap();
-  const { data: categories = [] } = useCategories();
   const { wishlistIds } = useWishlist();
 
   useEffect(() => {
     setMobileOpen(false);
-    setMegaOpen(false);
   }, [location.pathname]);
 
   useEffect(() => {
@@ -55,21 +51,20 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSearch }) => {
   const rawNavItems = bootstrap?.nav_items?.length
     ? bootstrap.nav_items
     : [
-        { id: 1, title: 'Shop All', url: '/shop', meta: { mega: true, icon: 'ShoppingBag', show_in_desktop: true, show_in_mobile: true } },
-        { id: 2, title: 'Adaptogens', url: '/category/adaptogens-stress', meta: { mega: false, icon: 'Leaf', show_in_desktop: true, show_in_mobile: true } },
-        { id: 3, title: 'Shilajit & Strength', url: '/category/strength-vitality', meta: { mega: false, icon: 'Zap', show_in_desktop: true, show_in_mobile: true } },
-        { id: 4, title: 'Our Science', url: '/about', meta: { mega: false, icon: 'FlaskConical', show_in_desktop: true, show_in_mobile: true } },
-        { id: 5, title: 'Journal', url: '/blog', meta: { mega: false, icon: 'BookOpen', show_in_desktop: true, show_in_mobile: true } },
+        { id: 0, title: 'Home', url: '/', meta: { mega: false, show_in_desktop: true, show_in_mobile: true } },
+        { id: 1, title: 'Shop All', url: '/shop', meta: { mega: false, show_in_desktop: true, show_in_mobile: true } },
+        { id: 2, title: 'About Us', url: '/about', meta: { mega: false, show_in_desktop: true, show_in_mobile: true } },
+        { id: 3, title: "Blog's", url: '/blog', meta: { mega: false, show_in_desktop: true, show_in_mobile: true } },
       ];
 
-  const desktopNavItems = rawNavItems.filter(
+  const filteredNavItems = rawNavItems.filter(
+    (item) => !String(item.url || '').startsWith('/category/'),
+  );
+  const desktopNavItems = filteredNavItems.filter(
     (item) => (item.meta as Record<string, unknown>)?.show_in_desktop !== false,
   );
-  const mobileNavItems = rawNavItems.filter(
+  const mobileNavItems = filteredNavItems.filter(
     (item) => (item.meta as Record<string, unknown>)?.show_in_mobile !== false,
-  );
-  const menuCategories = categories.filter(
-    (c) => c.show_in_menu !== false && c.show_in_menu !== 0,
   );
 
   const canAccessAdmin = hasCapability('ayuntra_access_admin');
@@ -153,30 +148,6 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSearch }) => {
                   );
                 })}
               </div>
-
-              {menuCategories.length > 0 && (
-                <div className="mt-5 pt-4 border-t border-[#E2D8C4]">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#9F5B2A] mb-2 px-1">
-                    Shop by Category
-                  </div>
-                  <div className="space-y-1">
-                    {menuCategories.map((cat) => (
-                      <Link
-                        key={cat.id}
-                        to={`/category/${cat.slug}`}
-                        onClick={() => setMobileOpen(false)}
-                        className="flex items-center justify-between rounded-lg px-3 py-2 text-sm text-[#4D5E57] hover:bg-[#EFE7D8] hover:text-[#0F241D]"
-                      >
-                        <span className="inline-flex items-center gap-2">
-                          {cat.icon && <DynamicIcon name={cat.icon} className="h-3.5 w-3.5 text-[#3B6E5C]" />}
-                          <span>{cat.name}</span>
-                        </span>
-                        <span className="text-[11px] opacity-70">{cat.count}</span>
-                      </Link>
-                    ))}
-                  </div>
-                </div>
-              )}
             </div>
 
             <div className="mt-6 pt-4 border-t border-[#E2D8C4] space-y-2">
@@ -260,80 +231,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSearch }) => {
           <nav aria-label="Primary navigation" className="hidden lg:flex items-center gap-5">
             {desktopNavItems.map((item) => {
               const meta = (item.meta || {}) as Record<string, unknown>;
-              const isMega = Boolean(meta.mega) || item.title === 'Shop All';
               const iconName = meta.icon as string | undefined;
-
-              if (isMega) {
-                return (
-                  <div
-                    key={item.id}
-                    className="relative"
-                    onMouseEnter={() => setMegaOpen(true)}
-                    onMouseLeave={() => setMegaOpen(false)}
-                  >
-                    <Link
-                      to={item.url || '/shop'}
-                      onFocus={() => setMegaOpen(true)}
-                      className="inline-flex items-center gap-1.5 py-2 text-sm font-semibold text-[#111D18] hover:text-[#9F5B2A] transition-colors"
-                    >
-                      {iconName && <DynamicIcon name={iconName} className="h-4 w-4 text-[#9F5B2A]" />}
-                      <span>{item.title}</span>
-                      <ChevronDown className={`h-4 w-4 transition-transform ${megaOpen ? 'rotate-180' : ''}`} />
-                    </Link>
-
-                    <AnimatePresence>
-                      {megaOpen && (
-                        <motion.div
-                          initial={{ opacity: 0, y: 8 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, y: 8 }}
-                          transition={{ duration: 0.18 }}
-                          className="absolute left-0 top-full w-[640px] rounded-2xl border border-[#E2D8C4] bg-white p-6 shadow-2xl grid grid-cols-12 gap-5"
-                        >
-                          <div className="col-span-7 grid grid-cols-2 gap-3">
-                            {menuCategories.map((cat) => (
-                              <Link
-                                key={cat.id}
-                                to={`/category/${cat.slug}`}
-                                onClick={() => setMegaOpen(false)}
-                                className="group rounded-xl p-2.5 hover:bg-[#FBF9F5] border border-transparent hover:border-[#E2D8C4] transition-colors flex items-start gap-2.5"
-                              >
-                                {cat.icon && <DynamicIcon name={cat.icon} className="h-4 w-4 text-[#9F5B2A] mt-0.5 shrink-0" />}
-                                <div>
-                                  <div className="text-sm font-semibold text-[#0F241D] group-hover:text-[#9F5B2A]">
-                                    {cat.name}
-                                  </div>
-                                  <div className="text-xs text-[#4D5E57] mt-0.5">{cat.count} formulations</div>
-                                </div>
-                              </Link>
-                            ))}
-                          </div>
-                          <div className="col-span-5 rounded-xl bg-[#0F241D] p-4 text-[#FBF9F5] flex flex-col justify-between">
-                            <div>
-                              <span className="text-[10px] font-bold uppercase tracking-widest text-[#E5BA68]">
-                                Featured Protocol
-                              </span>
-                              <h4 className="font-display text-lg font-semibold mt-1">
-                                AM-to-PM Peak Recovery Stack
-                              </h4>
-                              <p className="text-xs text-[#BFD4CB] mt-1.5 leading-relaxed">
-                                Shilajit Gold + ElectraVeda + KSM-66 Ashwagandha. Save 20% monthly.
-                              </p>
-                            </div>
-                            <Link
-                              to="/product/am-to-pm-peak-recovery-stack"
-                              onClick={() => setMegaOpen(false)}
-                              className="mt-4 inline-flex items-center justify-center rounded-full bg-[#C9933B] px-4 py-2 text-xs font-bold text-[#0F241D] hover:bg-[#E5BA68]"
-                            >
-                              View Bundle
-                            </Link>
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </div>
-                );
-              }
 
               return (
                 <NavLink

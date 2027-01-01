@@ -139,6 +139,41 @@ function revokeToken(token) {
   db.prepare('DELETE FROM revoked_tokens WHERE expires_at < ?').run(Date.now());
 }
 
+const CAPABILITY_CATALOG = [
+  { key: 'ayuntra_access_admin', label: 'Access Admin Panel', group: 'Core' },
+  { key: 'ayuntra_manage_products', label: 'Manage Products & Reviews', group: 'Catalog' },
+  { key: 'ayuntra_manage_orders', label: 'View & Manage Orders', group: 'Orders' },
+  { key: 'ayuntra_process_refunds', label: 'Process Refunds', group: 'Orders' },
+  { key: 'ayuntra_manage_shipping', label: 'Manage Shipping Rules', group: 'Orders' },
+  { key: 'ayuntra_manage_cms', label: 'Manage CMS, Blogs & FAQs', group: 'Content' },
+  { key: 'ayuntra_publish_homepage', label: 'Publish Homepage Builder', group: 'Content' },
+  { key: 'ayuntra_manage_media', label: 'Manage Media Library', group: 'Content' },
+  { key: 'ayuntra_manage_marketing', label: 'Manage Coupons & Offers', group: 'Marketing' },
+  { key: 'ayuntra_view_customers', label: 'View Customer List', group: 'Customers' },
+  { key: 'ayuntra_manage_settings', label: 'Manage Store Settings', group: 'System' },
+  { key: 'ayuntra_manage_users', label: 'Manage Users & Roles', group: 'System' },
+  { key: 'ayuntra_view_logs', label: 'View Activity Logs', group: 'System' },
+  { key: 'ayuntra_export_data', label: 'Export CSV Reports', group: 'System' },
+];
+const VALID_CAP_KEYS = new Set(CAPABILITY_CATALOG.map((c) => c.key));
+
+function getRoleRecord(roleSlug) {
+  return db.prepare('SELECT * FROM roles WHERE slug = ?').get(String(roleSlug || '').trim());
+}
+
+function getRoleCapabilities(roleSlug) {
+  const row = getRoleRecord(roleSlug);
+  if (row) {
+    try {
+      const parsed = JSON.parse(row.capabilities_json || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
 function getAuthUser(req) {
   const token = extractRequestToken(req);
   if (!token) return null;
@@ -148,14 +183,16 @@ function getAuthUser(req) {
   if (revoked) return null;
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(decoded.id);
   if (!user) return null;
+  const roleRow = getRoleRecord(user.role);
   return {
     id: user.id,
     name: user.name,
     email: user.email,
     phone: user.phone,
     role: user.role,
+    role_name: roleRow?.name || user.role,
     address: JSON.parse(user.address_json || '{}'),
-    capabilities: ROLE_MATRIX[user.role] || [],
+    capabilities: getRoleCapabilities(user.role),
   };
 }
 
@@ -223,10 +260,6 @@ function getSecrets() {
 }
 
 function serializeProduct(row, full = false) {
-  const catIds = JSON.parse(row.category_ids_json || '[]');
-  const cats = catIds.length
-    ? db.prepare(`SELECT id, name, slug FROM categories WHERE id IN (${catIds.map(() => '?').join(',')})`).all(...catIds)
-    : [];
   const price = row.sale_price !== null ? Number(row.sale_price) : Number(row.regular_price);
   const out = {
     id: row.id,
@@ -244,7 +277,7 @@ function serializeProduct(row, full = false) {
     rating: Number(row.rating),
     review_count: row.review_count,
     images: JSON.parse(row.images_json || '[]'),
-    categories: cats,
+    categories: [],
     variants: JSON.parse(row.variants_json || '[]'),
     addons: JSON.parse(row.addons_json || '[]'),
     tax_rate_percent: Number(row.tax_rate_percent),
@@ -443,6 +476,46 @@ function restoreProductAndVariantStock(productId, variantId, qty) {
   }
 }
 
+function getAdminLastSeenOrderId() {
+  const row = db.prepare("SELECT value_json FROM settings WHERE key = 'admin_last_seen_order_id'").get();
+  if (!row) return 0;
+  try {
+    return Number(JSON.parse(row.value_json)?.id || 0);
+  } catch {
+    return 0;
+  }
+}
+
+function setAdminLastSeenOrderId(orderId) {
+  db.prepare(
+    "INSERT INTO settings (key, value_json) VALUES ('admin_last_seen_order_id', ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+  ).run(JSON.stringify({ id: Number(orderId || 0), updated_at: new Date().toISOString() }));
+}
+
+function summarizeOrderForNotification(row, lastSeenId = 0) {
+  const billing = JSON.parse(row.billing_json || '{}');
+  const items = JSON.parse(row.items_json || '[]');
+  const itemCount = items.reduce((s, it) => s + Number(it.quantity || 1), 0);
+  const firstItem = items[0]?.name || 'Order items';
+  const itemsSummary = items.length > 1 ? `${firstItem} + ${items.length - 1} more` : `${firstItem}${items[0]?.quantity > 1 ? ` × ${items[0].quantity}` : ''}`;
+  const customerName = [billing.first_name, billing.last_name].filter(Boolean).join(' ').trim() || billing.email || 'Guest Customer';
+  return {
+    id: row.id,
+    order_number: row.order_number,
+    customer_name: customerName,
+    customer_email: billing.email || '',
+    customer_phone: billing.phone || '',
+    status: row.status,
+    payment_method: row.payment_method,
+    payment_status: row.payment_status,
+    grand_total: Number(row.grand_total),
+    item_count: itemCount,
+    items_summary: itemsSummary,
+    created_at: row.created_at,
+    is_new: Number(row.id) > lastSeenId,
+  };
+}
+
 function serializeOrder(row, publicOnly = false) {
   const history = db
     .prepare(`SELECT * FROM order_status_history WHERE order_id = ? ${publicOnly ? 'AND is_public = 1' : ''} ORDER BY id ASC`)
@@ -556,12 +629,11 @@ const server = http.createServer(async (req, res) => {
       return ok(res, { settings: getSettings(), sections, nav_items, banners, policy_pages });
     }
 
-    // ── PRODUCTS & CATEGORIES ──
+    // ── PRODUCTS ──
     if (req.method === 'GET' && route === '/products') {
       const page = Math.max(1, Number(url.searchParams.get('page') || 1));
       const perPage = Math.min(100, Math.max(1, Number(url.searchParams.get('per_page') || 12)));
       const search = (url.searchParams.get('search') || '').toLowerCase();
-      const catSlug = url.searchParams.get('category') || '';
       const featured = url.searchParams.get('featured');
       const inStock = url.searchParams.get('in_stock');
       const minPrice = Number(url.searchParams.get('min_price') || 0);
@@ -570,7 +642,6 @@ const server = http.createServer(async (req, res) => {
 
       let rows = db.prepare("SELECT * FROM products WHERE status = 'publish' AND deleted_at IS NULL").all().map((r) => serializeProduct(r, false));
       if (search) rows = rows.filter((p) => p.name.toLowerCase().includes(search) || p.short_description.toLowerCase().includes(search));
-      if (catSlug) rows = rows.filter((p) => p.categories.some((c) => c.slug === catSlug));
       if (featured === 'true' || featured === '1') rows = rows.filter((p) => p.featured);
       if (inStock === 'true' || inStock === '1') rows = rows.filter((p) => p.in_stock);
       rows = rows.filter((p) => p.price >= minPrice && p.price <= maxPrice);
@@ -648,18 +719,6 @@ const server = http.createServer(async (req, res) => {
         new Date().toISOString(),
       );
       return ok(res, { subscribed: true, email }, undefined, 201);
-    }
-
-    if (req.method === 'GET' && route === '/categories') {
-      const cats = db.prepare('SELECT * FROM categories ORDER BY sort_order ASC').all();
-      const prods = db.prepare("SELECT category_ids_json FROM products WHERE status = 'publish' AND deleted_at IS NULL").all();
-      const counts = new Map();
-      for (const p of prods) {
-        for (const cid of JSON.parse(p.category_ids_json || '[]')) {
-          counts.set(cid, (counts.get(cid) || 0) + 1);
-        }
-      }
-      return ok(res, cats.map((c) => ({ ...c, count: counts.get(c.id) || 0 })));
     }
 
     // ── BLOG & PUBLIC CMS ──
@@ -746,6 +805,7 @@ const server = http.createServer(async (req, res) => {
         return fail(res, 'invalid_credentials', 'Invalid email or password.', 401);
       }
       const token = signToken({ id: user.id, role: user.role });
+      const roleRow = getRoleRecord(user.role);
       setSessionCookie(res, token);
       return ok(res, {
         token,
@@ -755,8 +815,9 @@ const server = http.createServer(async (req, res) => {
           email: user.email,
           phone: user.phone,
           role: user.role,
+          role_name: roleRow?.name || user.role,
           address: JSON.parse(user.address_json || '{}'),
-          capabilities: ROLE_MATRIX[user.role] || [],
+          capabilities: getRoleCapabilities(user.role),
         },
       });
     }
@@ -1102,6 +1163,14 @@ const server = http.createServer(async (req, res) => {
               addr.first_name,
               now,
             );
+            logActivity(
+              user || { id: 0, email: addr.email, role: 'customer' },
+              'purchase',
+              'order',
+              orderId,
+              `New COD order ${orderNum} (₹${totals.grand_total}) by ${addr.first_name}`,
+              ip,
+            );
             db.prepare('DELETE FROM carts WHERE cart_token = ?').run(cart.cart_token);
             return { order_id: orderId, order_number: orderNum, payment_method: 'cod', status: 'processing', grand_total: totals.grand_total };
           }
@@ -1238,6 +1307,15 @@ const server = http.createServer(async (req, res) => {
               'Razorpay Gateway',
               now,
             );
+            const billing = JSON.parse(order.billing_json || '{}');
+            logActivity(
+              { id: order.user_id || 0, email: billing.email || 'customer', role: 'customer' },
+              'purchase',
+              'order',
+              order.id,
+              `Paid Razorpay order ${order.order_number} (₹${order.grand_total}) by ${billing.first_name || 'Customer'}`,
+              ip,
+            );
           }
           const cart = loadCart(req);
           db.prepare('DELETE FROM carts WHERE cart_token = ?').run(cart.cart_token);
@@ -1310,6 +1388,15 @@ const server = http.createServer(async (req, res) => {
                 'Razorpay Webhook',
                 now,
               );
+              const billing = JSON.parse(order.billing_json || '{}');
+              logActivity(
+                { id: order.user_id || 0, email: billing.email || 'webhook', role: 'customer' },
+                'purchase',
+                'order',
+                order.id,
+                `Webhook captured order ${order.order_number} (₹${order.grand_total}) by ${billing.first_name || 'Customer'}`,
+                ip,
+              );
             }
           } else if (event === 'payment.failed' && order.payment_status !== 'paid') {
             db.prepare("UPDATE orders SET payment_status = 'failed', updated_at = ? WHERE id = ?").run(now, order.id);
@@ -1353,12 +1440,15 @@ const server = http.createServer(async (req, res) => {
       const orderNumber = sanitizeText(body.order_number).replace(/^#/, '').trim().toUpperCase();
       const contact = sanitizeText(body.contact).trim().toLowerCase();
       const order = db.prepare('SELECT * FROM orders WHERE UPPER(order_number) = ?').get(orderNumber);
-      if (!order) return fail(res, 'order_not_found', 'Order not found. Please check your Order ID (e.g. AYU-2026-1001).', 404);
+      if (!order) return fail(res, 'order_not_found', 'Order not found. Please check your Order ID.', 404);
       const billing = JSON.parse(order.billing_json || '{}');
       const phoneClean = String(billing.phone || '').replace(/\D/g, '');
       const contactClean = contact.replace(/\D/g, '');
       const emailMatches = contact && contact === String(billing.email || '').trim().toLowerCase();
-      const phoneMatches = contactClean.length >= 6 && phoneClean.endsWith(contactClean.slice(-10));
+      const phoneMatches =
+        contactClean.length >= 10 &&
+        phoneClean.length >= 10 &&
+        phoneClean.slice(-10) === contactClean.slice(-10);
       if (!emailMatches && !phoneMatches) {
         return fail(res, 'verification_failed', 'Contact email or phone does not match this order.', 403);
       }
@@ -1445,20 +1535,55 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ── ADMIN ENDPOINTS ──
+    if (req.method === 'GET' && route === '/admin/order-notifications') {
+      const user = requireCap(req, res, 'ayuntra_access_admin');
+      if (!user) return;
+      const lastSeenId = getAdminLastSeenOrderId();
+      const recentRows = db.prepare('SELECT * FROM orders ORDER BY id DESC LIMIT 12').all();
+      const unseenCount = db.prepare('SELECT COUNT(*) AS c FROM orders WHERE id > ?').get(lastSeenId).c;
+      const latestOrderId = recentRows.length > 0 ? Number(recentRows[0].id) : 0;
+      return ok(res, {
+        unseen_count: unseenCount,
+        last_seen_order_id: lastSeenId,
+        latest_order_id: latestOrderId,
+        recent_orders: recentRows.map((r) => summarizeOrderForNotification(r, lastSeenId)),
+      });
+    }
+
+    if (req.method === 'POST' && route === '/admin/order-notifications/mark-seen') {
+      const user = requireCap(req, res, 'ayuntra_access_admin');
+      if (!user) return;
+      const body = await readJson(req);
+      const maxRow = db.prepare('SELECT COALESCE(MAX(id), 0) AS m FROM orders').get();
+      const targetId = body.last_order_id ? Math.min(Number(maxRow.m), Number(body.last_order_id)) : Number(maxRow.m);
+      const prevSeen = getAdminLastSeenOrderId();
+      const nextSeen = Math.max(prevSeen, targetId);
+      setAdminLastSeenOrderId(nextSeen);
+      return ok(res, { last_seen_order_id: nextSeen, unseen_count: 0 });
+    }
+
     if (req.method === 'GET' && route === '/admin/analytics') {
       const user = requireCap(req, res, 'ayuntra_access_admin');
       if (!user) return;
-      const orders = db.prepare('SELECT * FROM orders').all();
-      const revenue = orders.filter((o) => o.status !== 'cancelled').reduce((s, o) => s + Number(o.grand_total), 0);
+      const lastSeenId = getAdminLastSeenOrderId();
+      const orders = db.prepare('SELECT * FROM orders ORDER BY id DESC').all();
+      const revenue = orders.filter((o) => o.status !== 'cancelled' && o.status !== 'refunded').reduce((s, o) => s + Number(o.grand_total), 0);
       const products = db.prepare('SELECT id, name, stock_quantity FROM products WHERE deleted_at IS NULL').all();
       const lowStock = products.filter((p) => p.stock_quantity < 60);
       const logs = db.prepare('SELECT * FROM activity_logs ORDER BY id DESC LIMIT 12').all();
+      const unseenCount = orders.filter((o) => Number(o.id) > lastSeenId).length;
+      const pendingCount = orders.filter((o) => o.status === 'pending').length;
+      const processingCount = orders.filter((o) => o.status === 'processing').length;
       return ok(res, {
         total_revenue: Math.round(revenue * 100) / 100,
         total_orders: orders.length,
+        unseen_orders_count: unseenCount,
+        pending_orders_count: pendingCount,
+        processing_orders_count: processingCount,
         total_products: products.length,
         total_customers: db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'customer'").get().c,
         low_stock_products: lowStock,
+        recent_orders: orders.slice(0, 8).map((r) => summarizeOrderForNotification(r, lastSeenId)),
         recent_logs: logs,
       });
     }
@@ -1503,7 +1628,7 @@ const server = http.createServer(async (req, res) => {
           body.featured ? 1 : 0,
           body.status === 'draft' ? 'draft' : 'publish',
           JSON.stringify(body.images?.length ? body.images : ['/images/prod-ashwagandha.svg']),
-          JSON.stringify(body.category_ids || [1]),
+          '[]',
           JSON.stringify(body.variants || []),
           JSON.stringify(body.addons || []),
           JSON.stringify(body.faqs || []),
@@ -1547,7 +1672,7 @@ const server = http.createServer(async (req, res) => {
         body.featured !== undefined ? (body.featured ? 1 : 0) : existing.featured,
         body.status || existing.status,
         body.images ? JSON.stringify(body.images) : existing.images_json,
-        body.category_ids ? JSON.stringify(body.category_ids) : existing.category_ids_json,
+        '[]',
         body.variants ? JSON.stringify(body.variants) : existing.variants_json,
         body.addons ? JSON.stringify(body.addons) : existing.addons_json,
         body.faqs ? JSON.stringify(body.faqs) : existing.faqs_json,
@@ -1640,76 +1765,6 @@ const server = http.createServer(async (req, res) => {
       for (const id of ids) db.prepare('UPDATE products SET deleted_at = ? WHERE id = ?').run(now, id);
       logActivity(user, 'soft_delete', 'product', ids.join(','), `Bulk soft-deleted ${ids.length} products`, ip);
       return ok(res, { deleted_ids: ids });
-    }
-
-    // Admin Categories CRUD
-    if (route === '/admin/categories' && req.method === 'GET') {
-      if (!requireCap(req, res, 'ayuntra_manage_categories')) return;
-      return ok(res, db.prepare('SELECT * FROM categories ORDER BY sort_order ASC').all());
-    }
-    if (route === '/admin/categories' && req.method === 'POST') {
-      const user = requireCap(req, res, 'ayuntra_manage_categories');
-      if (!user) return;
-      const body = await readJson(req);
-      const name = sanitizeText(body.name);
-      const slug = sanitizeText(body.slug || name).toLowerCase().replace(/[^a-z0-9]+/g, '-');
-      const info = db.prepare('INSERT INTO categories (name, slug, description, image_url, icon, show_in_menu, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
-        name,
-        slug,
-        sanitizeText(body.description || ''),
-        body.image_url || '/images/cat-adaptogens.svg',
-        sanitizeText(body.icon || 'Leaf'),
-        body.show_in_menu !== false ? 1 : 0,
-        Number(body.sort_order || 10),
-      );
-      logActivity(user, 'create', 'category', info.lastInsertRowid, `Created category ${name}`, ip);
-      return ok(res, db.prepare('SELECT * FROM categories WHERE id = ?').get(info.lastInsertRowid), undefined, 201);
-    }
-    const catIdMatch = route.match(/^\/admin\/categories\/(\d+)$/);
-    if (catIdMatch && (req.method === 'PATCH' || req.method === 'PUT')) {
-      const user = requireCap(req, res, 'ayuntra_manage_categories');
-      if (!user) return;
-      const id = Number(catIdMatch[1]);
-      const existing = db.prepare('SELECT * FROM categories WHERE id = ?').get(id);
-      if (!existing) return fail(res, 'not_found', 'Category not found.', 404);
-      const body = await readJson(req);
-      db.prepare('UPDATE categories SET name = ?, description = ?, image_url = ?, icon = ?, show_in_menu = ?, sort_order = ? WHERE id = ?').run(
-        body.name !== undefined ? sanitizeText(body.name) : existing.name,
-        body.description !== undefined ? sanitizeText(body.description) : existing.description,
-        body.image_url !== undefined ? sanitizeText(body.image_url) : existing.image_url,
-        body.icon !== undefined ? sanitizeText(body.icon) : existing.icon,
-        body.show_in_menu !== undefined ? (body.show_in_menu ? 1 : 0) : existing.show_in_menu,
-        body.sort_order !== undefined ? Number(body.sort_order) : existing.sort_order,
-        id,
-      );
-      logActivity(user, 'update', 'category', id, `Updated category #${id}`, ip);
-      return ok(res, db.prepare('SELECT * FROM categories WHERE id = ?').get(id));
-    }
-    if (catIdMatch && req.method === 'DELETE') {
-      const user = requireCap(req, res, 'ayuntra_manage_categories');
-      if (!user) return;
-      const id = Number(catIdMatch[1]);
-      const cat = db.prepare('SELECT * FROM categories WHERE id = ?').get(id);
-      if (!cat) return fail(res, 'not_found', 'Category not found.', 404);
-      const force = url.searchParams.get('force') === 'true' || url.searchParams.get('force') === '1';
-      const prods = db.prepare('SELECT id, category_ids_json FROM products WHERE deleted_at IS NULL').all();
-      const usingProds = prods.filter((p) => JSON.parse(p.category_ids_json || '[]').includes(id));
-      if (usingProds.length > 0 && !force) {
-        return fail('dependency_conflict', 'Category has active products assigned. Confirm to force delete and unassign.', 409);
-      }
-      if (force) {
-        for (const p of prods) {
-          const nextIds = JSON.parse(p.category_ids_json || '[]').filter((cid) => Number(cid) !== id);
-          db.prepare('UPDATE products SET category_ids_json = ? WHERE id = ?').run(JSON.stringify(nextIds), p.id);
-        }
-      }
-      db.prepare("DELETE FROM cms_items WHERE item_type = 'nav_item' AND (body = ? OR body = ?)").run(
-        `/category/${cat.slug}`,
-        `/category/${cat.slug}/`,
-      );
-      db.prepare('DELETE FROM categories WHERE id = ?').run(id);
-      logActivity(user, 'hard_delete', 'category', id, `Deleted category #${id} (${cat.slug})${force ? ' [forced]' : ''}`, ip);
-      return ok(res, { id, deleted: true });
     }
 
     // Admin Orders
@@ -2185,10 +2240,9 @@ const server = http.createServer(async (req, res) => {
       if (!asset) return fail(res, 'not_found', 'Media not found.', 404);
       const usedInSec = db.prepare('SELECT COUNT(*) AS c FROM homepage_sections WHERE deleted_at IS NULL AND content_json LIKE ?').get(`%${asset.url}%`).c;
       const usedInProd = db.prepare('SELECT COUNT(*) AS c FROM products WHERE deleted_at IS NULL AND images_json LIKE ?').get(`%${asset.url}%`).c;
-      const usedInCat = db.prepare('SELECT COUNT(*) AS c FROM categories WHERE image_url LIKE ?').get(`%${asset.url}%`).c;
       const usedInCms = db.prepare('SELECT COUNT(*) AS c FROM cms_items WHERE deleted_at IS NULL AND media_url LIKE ?').get(`%${asset.url}%`).c;
-      if (usedInSec + usedInProd + usedInCat + usedInCms > 0) {
-        return fail(res, 'dependency_conflict', 'Asset is currently referenced by a product, category, CMS item, or homepage section.', 409);
+      if (usedInSec + usedInProd + usedInCms > 0) {
+        return fail(res, 'dependency_conflict', 'Asset is currently referenced by a product, CMS item, or homepage section.', 409);
       }
       db.prepare('DELETE FROM media_assets WHERE id = ?').run(id);
       logActivity(user, 'hard_delete', 'media', id, `Deleted media #${id}`, ip);
@@ -2200,28 +2254,227 @@ const server = http.createServer(async (req, res) => {
       if (!requireCap(req, res, 'ayuntra_view_customers')) return;
       return ok(res, db.prepare("SELECT id, name, email, phone, role, created_at FROM users WHERE role = 'customer' ORDER BY id DESC").all());
     }
+    // ── DYNAMIC RBAC ROLES & USERS MANAGEMENT ──
+    if (route === '/admin/capabilities' && req.method === 'GET') {
+      if (!requireCap(req, res, 'ayuntra_manage_users')) return;
+      return ok(res, CAPABILITY_CATALOG);
+    }
+
+    if (route === '/admin/roles' && req.method === 'GET') {
+      if (!requireCap(req, res, 'ayuntra_manage_users')) return;
+      const roles = db.prepare('SELECT * FROM roles ORDER BY is_system DESC, name ASC').all();
+      const counts = db.prepare('SELECT role, COUNT(*) AS c FROM users GROUP BY role').all();
+      const countMap = new Map(counts.map((r) => [r.role, Number(r.c)]));
+      return ok(
+        res,
+        roles.map((r) => ({
+          slug: r.slug,
+          name: r.name,
+          description: r.description || '',
+          capabilities: (() => {
+            try {
+              const p = JSON.parse(r.capabilities_json || '[]');
+              return Array.isArray(p) ? p : [];
+            } catch {
+              return [];
+            }
+          })(),
+          is_system: Boolean(r.is_system),
+          user_count: countMap.get(r.slug) || 0,
+          created_at: r.created_at,
+          updated_at: r.updated_at,
+        })),
+      );
+    }
+
+    if (route === '/admin/roles' && req.method === 'POST') {
+      const actor = requireCap(req, res, 'ayuntra_manage_users');
+      if (!actor) return;
+      const body = await readJson(req);
+      const name = sanitizeText(body.name || '');
+      if (name.length < 2) return fail(res, 'validation_error', 'Role name must be at least 2 characters.', 422);
+      const rawSlug = sanitizeText(body.slug || name)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '');
+      if (!rawSlug || rawSlug.length < 2) return fail(res, 'validation_error', 'Invalid role key.', 422);
+      if (getRoleRecord(rawSlug)) return fail(res, 'role_exists', `Role '${rawSlug}' already exists.`, 409);
+
+      let caps = Array.isArray(body.capabilities)
+        ? Array.from(new Set(body.capabilities.map(String).filter((c) => VALID_CAP_KEYS.has(c))))
+        : [];
+      if (caps.length > 0 && !caps.includes('ayuntra_access_admin')) {
+        caps = ['ayuntra_access_admin', ...caps];
+      }
+      const now = new Date().toISOString();
+      db.prepare(
+        'INSERT INTO roles (slug, name, description, capabilities_json, is_system, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?)',
+      ).run(rawSlug, name, sanitizeText(body.description || ''), JSON.stringify(caps), now, now);
+      logActivity(actor, 'create', 'role', rawSlug, `Created custom role ${name} (${rawSlug})`, ip);
+      return ok(
+        res,
+        { slug: rawSlug, name, description: sanitizeText(body.description || ''), capabilities: caps, is_system: false, user_count: 0, created_at: now, updated_at: now },
+        undefined,
+        201,
+      );
+    }
+
+    const roleSlugMatch = route.match(/^\/admin\/roles\/([a-z0-9_]+)$/);
+    if (roleSlugMatch && (req.method === 'PATCH' || req.method === 'PUT')) {
+      const actor = requireCap(req, res, 'ayuntra_manage_users');
+      if (!actor) return;
+      const slug = roleSlugMatch[1];
+      const existing = getRoleRecord(slug);
+      if (!existing) return fail(res, 'role_not_found', 'Role not found.', 404);
+      const body = await readJson(req);
+      const nextName = body.name !== undefined ? sanitizeText(body.name) : existing.name;
+      if (nextName.length < 2) return fail(res, 'validation_error', 'Role name must be at least 2 characters.', 422);
+      const nextDesc = body.description !== undefined ? sanitizeText(body.description) : existing.description;
+
+      let nextCaps = JSON.parse(existing.capabilities_json || '[]');
+      if (Array.isArray(body.capabilities)) {
+        if (slug === 'ayuntra_super_admin') {
+          return fail(res, 'protected_role', 'Super Admin retains all platform permissions.', 400);
+        }
+        nextCaps = Array.from(new Set(body.capabilities.map(String).filter((c) => VALID_CAP_KEYS.has(c))));
+        if (slug !== 'customer' && nextCaps.length > 0 && !nextCaps.includes('ayuntra_access_admin')) {
+          nextCaps = ['ayuntra_access_admin', ...nextCaps];
+        }
+        if (slug === 'customer') nextCaps = [];
+      }
+      const now = new Date().toISOString();
+      db.prepare('UPDATE roles SET name = ?, description = ?, capabilities_json = ?, updated_at = ? WHERE slug = ?').run(
+        nextName,
+        nextDesc,
+        JSON.stringify(nextCaps),
+        now,
+        slug,
+      );
+      logActivity(actor, 'update', 'role', slug, `Updated role ${nextName} (${slug})`, ip);
+      const userCount = db.prepare('SELECT COUNT(*) AS c FROM users WHERE role = ?').get(slug).c;
+      return ok(res, { slug, name: nextName, description: nextDesc, capabilities: nextCaps, is_system: Boolean(existing.is_system), user_count: userCount, updated_at: now });
+    }
+
+    if (roleSlugMatch && req.method === 'DELETE') {
+      const actor = requireCap(req, res, 'ayuntra_manage_users');
+      if (!actor) return;
+      const slug = roleSlugMatch[1];
+      const existing = getRoleRecord(slug);
+      if (!existing) return fail(res, 'role_not_found', 'Role not found.', 404);
+      if (existing.is_system) {
+        return fail(res, 'protected_role', 'System roles (Super Admin, Customer) cannot be deleted.', 400);
+      }
+      const assigned = db.prepare('SELECT COUNT(*) AS c FROM users WHERE role = ?').get(slug).c;
+      if (assigned > 0) {
+        return fail(res, 'role_in_use', `Cannot delete role '${existing.name}' because ${assigned} user(s) are assigned to it. Reassign them first.`, 409);
+      }
+      db.prepare('DELETE FROM roles WHERE slug = ?').run(slug);
+      logActivity(actor, 'delete', 'role', slug, `Deleted custom role ${existing.name} (${slug})`, ip);
+      return ok(res, { slug, deleted: true });
+    }
+
     if (route === '/admin/users' && req.method === 'GET') {
       if (!requireCap(req, res, 'ayuntra_manage_users')) return;
-      return ok(res, db.prepare('SELECT id, name, email, phone, role, created_at FROM users ORDER BY id DESC').all());
+      const rows = db
+        .prepare(
+          `SELECT u.id, u.name, u.email, u.phone, u.role, u.created_at, COALESCE(r.name, u.role) AS role_name
+           FROM users u
+           LEFT JOIN roles r ON r.slug = u.role
+           ORDER BY u.id DESC`,
+        )
+        .all();
+      return ok(res, rows);
     }
+
     if (route === '/admin/users' && req.method === 'POST') {
-      const user = requireCap(req, res, 'ayuntra_manage_users');
-      if (!user) return;
+      const actor = requireCap(req, res, 'ayuntra_manage_users');
+      if (!actor) return;
       const body = await readJson(req);
-      const email = sanitizeText(body.email).toLowerCase();
-      const role = sanitizeText(body.role);
-      if (!ROLE_MATRIX[role]) return fail(res, 'invalid_role', 'Unsupported role.', 422);
+      const name = sanitizeText(body.name || '');
+      const email = sanitizeText(body.email || '').toLowerCase();
+      const role = sanitizeText(body.role || '');
+      const password = String(body.password || '');
+      if (name.length < 2) return fail(res, 'validation_error', 'Full name is required.', 422);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(res, 'validation_error', 'Valid email address is required.', 422);
+      if (password.length < 8) return fail(res, 'validation_error', 'Password must be at least 8 characters.', 422);
+      if (!getRoleRecord(role)) return fail(res, 'invalid_role', 'Selected role does not exist. Create the role first.', 422);
       if (db.prepare('SELECT id FROM users WHERE email = ?').get(email)) return fail(res, 'email_exists', 'Email already exists.', 409);
-      const info = db.prepare('INSERT INTO users (name, email, phone, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
-        sanitizeText(body.name || email),
-        email,
-        sanitizeText(body.phone || ''),
-        hashPassword(body.password || 'Ayuntra@2026'),
-        role,
-        new Date().toISOString(),
-      );
-      logActivity(user, 'create', 'admin_user', info.lastInsertRowid, `Provisioned ${role} (${email})`, ip);
-      return ok(res, db.prepare('SELECT id, name, email, phone, role, created_at FROM users WHERE id = ?').get(info.lastInsertRowid), undefined, 201);
+      const info = db
+        .prepare('INSERT INTO users (name, email, phone, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(name, email, sanitizeText(body.phone || ''), hashPassword(password), role, new Date().toISOString());
+      logActivity(actor, 'create', 'admin_user', info.lastInsertRowid, `Created user ${email} with role ${role}`, ip);
+      const created = db
+        .prepare('SELECT u.id, u.name, u.email, u.phone, u.role, u.created_at, COALESCE(r.name, u.role) AS role_name FROM users u LEFT JOIN roles r ON r.slug = u.role WHERE u.id = ?')
+        .get(info.lastInsertRowid);
+      return ok(res, created, undefined, 201);
+    }
+
+    const adminUserIdMatch = route.match(/^\/admin\/users\/(\d+)$/);
+    if (adminUserIdMatch && (req.method === 'PATCH' || req.method === 'PUT')) {
+      const actor = requireCap(req, res, 'ayuntra_manage_users');
+      if (!actor) return;
+      const targetId = Number(adminUserIdMatch[1]);
+      const existing = db.prepare('SELECT * FROM users WHERE id = ?').get(targetId);
+      if (!existing) return fail(res, 'user_not_found', 'User not found.', 404);
+      const body = await readJson(req);
+      const nextName = body.name !== undefined ? sanitizeText(body.name) : existing.name;
+      const nextPhone = body.phone !== undefined ? sanitizeText(body.phone) : existing.phone;
+      const nextRole = body.role !== undefined ? sanitizeText(body.role) : existing.role;
+      if (nextName.length < 2) return fail(res, 'validation_error', 'Full name must be at least 2 characters.', 422);
+      if (!getRoleRecord(nextRole)) return fail(res, 'invalid_role', 'Selected role does not exist.', 422);
+
+      if (existing.role === 'ayuntra_super_admin' && nextRole !== 'ayuntra_super_admin') {
+        const superAdmins = db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'ayuntra_super_admin'").get().c;
+        if (superAdmins <= 1) {
+          return fail(res, 'last_super_admin', 'Cannot demote the last remaining Super Admin.', 409);
+        }
+      }
+
+      if (body.password && String(body.password).trim() !== '') {
+        const pw = String(body.password);
+        if (pw.length < 8) return fail(res, 'validation_error', 'New password must be at least 8 characters.', 422);
+        db.prepare('UPDATE users SET name = ?, phone = ?, role = ?, password_hash = ? WHERE id = ?').run(
+          nextName,
+          nextPhone,
+          nextRole,
+          hashPassword(pw),
+          targetId,
+        );
+      } else {
+        db.prepare('UPDATE users SET name = ?, phone = ?, role = ? WHERE id = ?').run(
+          nextName,
+          nextPhone,
+          nextRole,
+          targetId,
+        );
+      }
+      logActivity(actor, 'update', 'admin_user', targetId, `Updated user ${existing.email} (role: ${nextRole})`, ip);
+      const updated = db
+        .prepare('SELECT u.id, u.name, u.email, u.phone, u.role, u.created_at, COALESCE(r.name, u.role) AS role_name FROM users u LEFT JOIN roles r ON r.slug = u.role WHERE u.id = ?')
+        .get(targetId);
+      return ok(res, updated);
+    }
+
+    if (adminUserIdMatch && req.method === 'DELETE') {
+      const actor = requireCap(req, res, 'ayuntra_manage_users');
+      if (!actor) return;
+      const targetId = Number(adminUserIdMatch[1]);
+      if (targetId === actor.id) {
+        return fail(res, 'cannot_delete_self', 'You cannot delete your own currently logged-in account.', 400);
+      }
+      const existing = db.prepare('SELECT * FROM users WHERE id = ?').get(targetId);
+      if (!existing) return fail(res, 'user_not_found', 'User not found.', 404);
+      if (existing.role === 'ayuntra_super_admin') {
+        const superAdmins = db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'ayuntra_super_admin'").get().c;
+        if (superAdmins <= 1) {
+          return fail(res, 'last_super_admin', 'Cannot delete the last remaining Super Admin.', 409);
+        }
+      }
+      db.prepare('DELETE FROM wishlist WHERE user_id = ?').run(targetId);
+      db.prepare('DELETE FROM password_resets WHERE user_id = ?').run(targetId);
+      db.prepare('DELETE FROM users WHERE id = ?').run(targetId);
+      logActivity(actor, 'delete', 'admin_user', targetId, `Deleted user ${existing.email}`, ip);
+      return ok(res, { id: targetId, deleted: true });
     }
 
     if (route === '/admin/settings' && req.method === 'GET') {

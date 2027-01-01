@@ -78,7 +78,7 @@ export const LoginPage: React.FC = () => {
     }
   };
 
-  const { register, handleSubmit, setValue, formState: { errors } } = useForm<z.infer<typeof loginSchema>>({
+  const { register, handleSubmit, formState: { errors } } = useForm<z.infer<typeof loginSchema>>({
     resolver: zodResolver(loginSchema),
   });
 
@@ -98,11 +98,6 @@ export const LoginPage: React.FC = () => {
     } finally {
       setBusy(false);
     }
-  };
-
-  const quickFill = (email: string) => {
-    setValue('email', email);
-    setValue('password', 'Ayuntra@2026');
   };
 
   return (
@@ -146,27 +141,6 @@ export const LoginPage: React.FC = () => {
             {busy ? 'Signing in...' : 'Sign In'}
           </button>
         </form>
-
-        <div className="rounded-2xl bg-[#FBF9F5] border border-[#E2D8C4] p-4 space-y-2">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-[#9F5B2A]">Quick Demo Accounts (PW: Ayuntra@2026)</div>
-          <div className="flex flex-wrap gap-1.5">
-            {[
-              ['Customer', 'customer@ayuntranutrition.com'],
-              ['Super Admin', 'superadmin@ayuntranutrition.com'],
-              ['Product Mgr', 'products@ayuntranutrition.com'],
-              ['Content Mgr', 'content@ayuntranutrition.com'],
-            ].map(([label, email]) => (
-              <button
-                key={email}
-                type="button"
-                onClick={() => quickFill(email)}
-                className="rounded-full bg-[#EFE7D8] px-3 py-1 text-[11px] font-semibold text-[#0F241D] hover:bg-[#E2D8C4] cursor-pointer"
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
 
         <p className="text-center text-xs sm:text-sm text-[#4D5E57]">
           New to Ayuntra?{' '}

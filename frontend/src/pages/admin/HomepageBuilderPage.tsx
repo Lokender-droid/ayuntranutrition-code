@@ -18,6 +18,7 @@ import { useToast } from '../../context/ToastContext';
 import { Modal } from '../../components/ui/Modal';
 import { MediaDisplay } from '../../components/ui/MediaDisplay';
 import type {
+  BrandStorySlide,
   ClinicalMetricItem,
   HeroStatItem,
   HomepageSection,
@@ -27,7 +28,6 @@ import type {
 
 const SECTION_TEMPLATES = [
   { key: 'hero_banner', label: 'Hero Banner' },
-  { key: 'category_grid', label: 'Category Grid' },
   { key: 'featured_products', label: 'Featured Products' },
   { key: 'promo_banner', label: 'Promotional Banner' },
   { key: 'clinical_story', label: 'Clinical Story Metrics' },
@@ -432,6 +432,90 @@ const SectionInspector: React.FC<{
     setContent({ ...content, metrics: next });
   };
 
+  const DEFAULT_STORY_SLIDES: BrandStorySlide[] = [
+    {
+      id: 'botanical-origin',
+      kicker: 'Single-Origin Botanicals',
+      title: 'Root-Only Purity, Harvested at Peak Potency',
+      caption: 'We strictly reject leaf-and-stem dilution. Every active begins with authenticated Ayurvedic roots and botanical extracts.',
+      stat: '100%',
+      stat_label: 'Traceable Origin',
+      image_url: '/images/about-ayuntra-herbs.jpg',
+      image_alt: 'Ayuntra pure Ayurvedic herbs and capsules',
+      cta_url: '/about',
+      image_fit: 'cover',
+    },
+    {
+      id: 'science-meets-ayurveda',
+      kicker: 'Clinical Craft',
+      title: '5,000 Years of Wisdom. Modern Bioavailability.',
+      caption: 'Classical Ayurvedic synergy formulated with clinical ratios of Green Tea, ACV, Vitamin D3, B6 & chelated Magnesium.',
+      stat: '600mg',
+      stat_label: 'Standardized Dose',
+      image_url: '/images/about-mortar-ayurveda.jpg',
+      image_alt: 'Traditional Ayurvedic mortar blending fresh botanicals',
+      cta_url: '/about',
+      image_fit: 'cover',
+    },
+    {
+      id: 'pharma-grade',
+      kicker: 'Backed by HK Pharmaceuticals',
+      title: 'Pharmaceutical Rigor Behind Every Batch',
+      caption: 'Manufactured in ISO-22000, GMP & FSSAI certified facilities backed by HK Pharmaceuticals’ healthcare distribution legacy.',
+      stat: 'NABL',
+      stat_label: 'Heavy-Metal Cleared',
+      image_url: '/images/about-hk-pharma.jpg',
+      image_alt: 'HK Pharmaceuticals facility headquarters',
+      cta_url: '/about',
+      image_fit: 'cover',
+    },
+    {
+      id: 'daily-ritual',
+      kicker: 'Your Everyday Ritual',
+      title: 'Designed for Consistency. Built for Results.',
+      caption: 'No fillers, no proprietary blends, no hype — just clean daily formulations crafted to fit effortlessly into Indian lifestyles.',
+      stat: '28K+',
+      stat_label: 'Daily Rituals',
+      image_url: storeProducts[0]?.images?.[0] || '/images/prod-stack.svg',
+      image_alt: storeProducts[0]?.name || 'Ayuntra Wellness Kit',
+      cta_url: storeProducts[0] ? `/product/${storeProducts[0].slug}` : '/shop',
+      image_fit: 'contain',
+    },
+  ];
+
+  const storySlides: BrandStorySlide[] =
+    content.story_slides && content.story_slides.length > 0 ? content.story_slides : DEFAULT_STORY_SLIDES;
+
+  const updateStorySlide = (idx: number, patch: Partial<BrandStorySlide>) => {
+    const next = storySlides.map((s, i) => (i === idx ? { ...s, ...patch } : s));
+    setContent({ ...content, story_slides: next });
+  };
+
+  const addStorySlide = () => {
+    const newSlide: BrandStorySlide = {
+      id: `slide-${Date.now()}`,
+      kicker: 'Purity Promise',
+      title: 'New Story Slide Headline',
+      caption: 'Write a short, impactful description for this image card.',
+      stat: '100%',
+      stat_label: 'Verified Quality',
+      image_url: '/images/about-ayuntra-herbs.jpg',
+      image_alt: 'Ayuntra Nutrition Story',
+      cta_url: '/shop',
+      image_fit: 'cover',
+    };
+    setContent({ ...content, story_slides: [...storySlides, newSlide] });
+  };
+
+  const moveStorySlide = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir;
+    if (target < 0 || target >= storySlides.length) return;
+    const next = [...storySlides];
+    const [item] = next.splice(idx, 1);
+    next.splice(target, 0, item);
+    setContent({ ...content, story_slides: next });
+  };
+
   const handleSave = async (publishImmediately: boolean) => {
     setSaving(true);
     try {
@@ -796,9 +880,272 @@ const SectionInspector: React.FC<{
         </div>
       )}
 
-      {/* Clinical Story Cards Controls */}
+      {/* Clinical Story Cards + Full GSAP Brand Story Showcase Editor */}
       {section.section_key === 'clinical_story' && (
-        <div className="rounded-xl bg-[#FBF9F5] border border-[#E2D8C4] p-4 space-y-3">
+        <div className="space-y-4">
+          <div className="rounded-xl bg-[#0F241D]/5 border border-[#0F241D]/20 p-4 space-y-4">
+            <div className="space-y-1">
+              <div className="text-xs font-bold uppercase tracking-wider text-[#0F241D]">
+                GSAP Cinematic Story Showcase (Hero Reveal + Image Filmstrip)
+              </div>
+              <p className="text-[11px] text-[#4D5E57]">
+                Edit the full-screen scroll-reveal banner text, background image, and every filmstrip image card with text &amp; upload buttons.
+              </p>
+            </div>
+
+            {/* Aperture Hero Fields */}
+            <div className="rounded-xl border border-[#E2D8C4] bg-white p-3.5 space-y-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#9F5B2A]">
+                1. Full-Screen Scroll Reveal Banner
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  value={content.story_badge ?? 'The Ayuntra Standard'}
+                  onChange={(e) => setContent({ ...content, story_badge: e.target.value })}
+                  placeholder="Badge text"
+                  className="min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                />
+                <input
+                  value={content.story_watermark ?? 'PURITY'}
+                  onChange={(e) => setContent({ ...content, story_watermark: e.target.value })}
+                  placeholder="Background watermark word"
+                  className="min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs uppercase"
+                />
+                <input
+                  value={content.story_heading ?? 'Pure Roots.'}
+                  onChange={(e) => setContent({ ...content, story_heading: e.target.value })}
+                  placeholder="Main heading (white)"
+                  className="min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs font-semibold"
+                />
+                <input
+                  value={content.story_highlight ?? 'Zero Compromise.'}
+                  onChange={(e) => setContent({ ...content, story_highlight: e.target.value })}
+                  placeholder="Highlighted heading (gold)"
+                  className="min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs font-semibold"
+                />
+                <textarea
+                  rows={2}
+                  value={
+                    content.story_description ??
+                    'Where pharmaceutical discipline meets classical Ayurveda — verified by third-party testing before a single bottle reaches you.'
+                  }
+                  onChange={(e) => setContent({ ...content, story_description: e.target.value })}
+                  placeholder="Subtitle description"
+                  className="sm:col-span-2 rounded-lg border border-[#D4CBB8] p-2.5 text-xs"
+                />
+                <input
+                  value={content.story_cta_primary_label ?? 'Our Story & Science'}
+                  onChange={(e) => setContent({ ...content, story_cta_primary_label: e.target.value })}
+                  placeholder="Primary button label"
+                  className="min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                />
+                <input
+                  value={content.story_cta_primary_url ?? '/about'}
+                  onChange={(e) => setContent({ ...content, story_cta_primary_url: e.target.value })}
+                  placeholder="Primary button link (/about)"
+                  className="min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                />
+                <input
+                  value={content.story_cta_secondary_label ?? 'Shop All Products'}
+                  onChange={(e) => setContent({ ...content, story_cta_secondary_label: e.target.value })}
+                  placeholder="Secondary button label"
+                  className="min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                />
+                <input
+                  value={content.story_cta_secondary_url ?? '/shop'}
+                  onChange={(e) => setContent({ ...content, story_cta_secondary_url: e.target.value })}
+                  placeholder="Secondary button link (/shop)"
+                  className="min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                />
+                <input
+                  value={content.story_image_alt ?? 'Ayuntra Nutrition pure botanical sourcing'}
+                  onChange={(e) => setContent({ ...content, story_image_alt: e.target.value })}
+                  placeholder="Banner image alt text (SEO)"
+                  className="sm:col-span-2 min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <img
+                  src={content.story_image_url || '/images/about-ayuntra-herbs.jpg'}
+                  alt="Banner preview"
+                  className="h-12 w-20 rounded-lg object-cover border border-[#E2D8C4] bg-[#FBF9F5]"
+                />
+                <input
+                  value={content.story_image_url ?? '/images/about-ayuntra-herbs.jpg'}
+                  onChange={(e) => setContent({ ...content, story_image_url: e.target.value })}
+                  placeholder="Banner image URL"
+                  className="flex-1 min-w-[160px] min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                />
+                <label className="min-h-[36px] inline-flex items-center gap-1 rounded-full bg-[#0F241D] px-3.5 text-xs font-bold text-white cursor-pointer hover:bg-[#193B2F]">
+                  <Upload className="h-3.5 w-3.5" /> Upload
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (f) await uploadMediaFile(f, ({ url }) => setContent({ ...content, story_image_url: url }));
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* Filmstrip Header & Slides */}
+            <div className="rounded-xl border border-[#E2D8C4] bg-white p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#9F5B2A]">
+                  2. Horizontal Image Filmstrip Cards ({storySlides.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={addStorySlide}
+                  className="min-h-[32px] inline-flex items-center gap-1 rounded-full bg-[#0F241D] px-3 text-xs font-bold text-white cursor-pointer hover:bg-[#193B2F]"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add Story Image
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  value={content.story_film_kicker ?? 'Scroll Horizontally • Our 4 Pillars'}
+                  onChange={(e) => setContent({ ...content, story_film_kicker: e.target.value })}
+                  placeholder="Filmstrip top label"
+                  className="min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs"
+                />
+                <input
+                  value={content.story_film_heading ?? 'Crafted From Soil to Capsule'}
+                  onChange={(e) => setContent({ ...content, story_film_heading: e.target.value })}
+                  placeholder="Filmstrip heading"
+                  className="min-h-[36px] rounded-lg border border-[#D4CBB8] px-2.5 text-xs font-semibold"
+                />
+              </div>
+
+              <div className="space-y-3">
+                {storySlides.map((slide, idx) => (
+                  <div key={slide.id || idx} className="rounded-xl border border-[#E2D8C4] bg-[#FBF9F5] p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#0F241D]">
+                        Slide #{idx + 1} — {slide.kicker || 'Image Card'}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => moveStorySlide(idx, -1)}
+                          disabled={idx === 0}
+                          className="rounded-md border border-[#D4CBB8] bg-white px-2 py-0.5 text-[11px] font-bold disabled:opacity-40 cursor-pointer"
+                          title="Move earlier"
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveStorySlide(idx, 1)}
+                          disabled={idx === storySlides.length - 1}
+                          className="rounded-md border border-[#D4CBB8] bg-white px-2 py-0.5 text-[11px] font-bold disabled:opacity-40 cursor-pointer"
+                          title="Move later"
+                        >
+                          ↓
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setContent({ ...content, story_slides: storySlides.filter((_, i) => i !== idx) })}
+                          className="text-xs text-red-700 font-semibold px-1 cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <img
+                        src={slide.image_url || '/images/about-ayuntra-herbs.jpg'}
+                        alt={slide.image_alt || slide.title}
+                        className={`h-14 w-20 rounded-lg border border-[#D4CBB8] bg-white ${slide.image_fit === 'contain' ? 'object-contain p-1' : 'object-cover'}`}
+                      />
+                      <input
+                        value={slide.image_url}
+                        onChange={(e) => updateStorySlide(idx, { image_url: e.target.value })}
+                        placeholder="Image URL (or upload)"
+                        className="flex-1 min-w-[150px] min-h-[34px] rounded-lg border border-[#D4CBB8] bg-white px-2.5 text-xs"
+                      />
+                      <select
+                        value={slide.image_fit || 'cover'}
+                        onChange={(e) => updateStorySlide(idx, { image_fit: e.target.value as 'cover' | 'contain' })}
+                        className="min-h-[34px] rounded-lg border border-[#D4CBB8] bg-white px-2 text-xs"
+                      >
+                        <option value="cover">Cover</option>
+                        <option value="contain">Contain</option>
+                      </select>
+                      <label className="min-h-[34px] inline-flex items-center gap-1 rounded-full bg-[#EFE7D8] px-3 text-xs font-bold text-[#0F241D] cursor-pointer hover:bg-[#E2D8C4]">
+                        <Upload className="h-3 w-3" /> Upload
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const f = e.target.files?.[0];
+                            if (f) await uploadMediaFile(f, ({ url }) => updateStorySlide(idx, { image_url: url }));
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        value={slide.kicker}
+                        onChange={(e) => updateStorySlide(idx, { kicker: e.target.value })}
+                        placeholder="Badge / kicker on image"
+                        className="min-h-[34px] rounded-lg border border-[#D4CBB8] bg-white px-2.5 text-xs"
+                      />
+                      <input
+                        value={slide.image_alt || ''}
+                        onChange={(e) => updateStorySlide(idx, { image_alt: e.target.value })}
+                        placeholder="Image alt text (for SEO)"
+                        className="min-h-[34px] rounded-lg border border-[#D4CBB8] bg-white px-2.5 text-xs"
+                      />
+                      <input
+                        value={slide.title}
+                        onChange={(e) => updateStorySlide(idx, { title: e.target.value })}
+                        placeholder="Image headline text"
+                        className="sm:col-span-2 min-h-[34px] rounded-lg border border-[#D4CBB8] bg-white px-2.5 text-xs font-semibold"
+                      />
+                      <textarea
+                        rows={2}
+                        value={slide.caption}
+                        onChange={(e) => updateStorySlide(idx, { caption: e.target.value })}
+                        placeholder="Image caption / description"
+                        className="sm:col-span-2 rounded-lg border border-[#D4CBB8] bg-white p-2 text-xs"
+                      />
+                      <input
+                        value={slide.stat}
+                        onChange={(e) => updateStorySlide(idx, { stat: e.target.value })}
+                        placeholder="Stat (e.g. 100%, NABL)"
+                        className="min-h-[34px] rounded-lg border border-[#D4CBB8] bg-white px-2.5 text-xs font-bold"
+                      />
+                      <input
+                        value={slide.stat_label}
+                        onChange={(e) => updateStorySlide(idx, { stat_label: e.target.value })}
+                        placeholder="Stat label"
+                        className="min-h-[34px] rounded-lg border border-[#D4CBB8] bg-white px-2.5 text-xs"
+                      />
+                      <input
+                        value={slide.cta_url || ''}
+                        onChange={(e) => updateStorySlide(idx, { cta_url: e.target.value })}
+                        placeholder="Click destination link (/about or /product/...)"
+                        className="sm:col-span-2 min-h-[34px] rounded-lg border border-[#D4CBB8] bg-white px-2.5 text-xs"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-[#FBF9F5] border border-[#E2D8C4] p-4 space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wider text-[#9F5B2A]">Clinical Metric Cards</span>
             <button
@@ -878,6 +1225,7 @@ const SectionInspector: React.FC<{
               </div>
             </div>
           ))}
+        </div>
         </div>
       )}
 

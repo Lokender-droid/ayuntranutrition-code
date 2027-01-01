@@ -102,7 +102,17 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
             'permission_callback' => fn() => $this->require_logged_in(),
         ]);
 
-        // Admin Order Management
+        // Admin Order Management & Live Purchase Notifications
+        register_rest_route($this->namespace, '/admin/order-notifications', [
+            'methods'             => WP_REST_Server::READABLE,
+            'callback'            => [$this, 'admin_order_notifications'],
+            'permission_callback' => fn() => $this->require_capability('ayuntra_access_admin'),
+        ]);
+        register_rest_route($this->namespace, '/admin/order-notifications/mark-seen', [
+            'methods'             => WP_REST_Server::CREATABLE,
+            'callback'            => [$this, 'admin_mark_orders_seen'],
+            'permission_callback' => fn() => $this->require_capability('ayuntra_access_admin'),
+        ]);
         register_rest_route($this->namespace, '/admin/orders', [
             'methods'             => WP_REST_Server::READABLE,
             'callback'            => [$this, 'admin_list_orders'],
@@ -345,6 +355,12 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
             $order->save();
             wc_reduce_stock_levels($order->get_id());
             $this->record_order_history($order->get_id(), 'new', 'processing', 'Cash on Delivery order placed.');
+            Ayuntra_Security::log_activity(
+                'purchase',
+                'order',
+                (string) $order->get_id(),
+                sprintf('New COD order %s (₹%s) by %s', $order->get_order_number(), $totals['grand_total'], $address['first_name'] ?? 'Customer')
+            );
             $this->clear_cart($cart['cart_token']);
 
             return $this->ok([
@@ -443,6 +459,12 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
             $order->update_meta_data('_razorpay_signature', $rzp_sig);
             $order->save();
             $this->record_order_history($order->get_id(), 'pending', 'processing', "Razorpay payment verified ({$rzp_pid}).");
+            Ayuntra_Security::log_activity(
+                'purchase',
+                'order',
+                (string) $order->get_id(),
+                sprintf('Paid Razorpay order %s (₹%s) by %s', $order->get_order_number(), $order->get_total(), $order->get_billing_first_name() ?: 'Customer')
+            );
         }
 
         $cart = $this->load_or_init_cart($request);
@@ -546,6 +568,12 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
                     $order->update_meta_data('_ayuntra_payment_status', 'paid');
                     $order->save();
                     $this->record_order_history($wp_order_id, $order->get_status(), 'processing', 'Payment captured via Razorpay webhook.');
+                    Ayuntra_Security::log_activity(
+                        'purchase',
+                        'order',
+                        (string) $wp_order_id,
+                        sprintf('Webhook captured order %s (₹%s) by %s', $order->get_order_number(), $order->get_total(), $order->get_billing_first_name() ?: 'Customer')
+                    );
                 } elseif ($event === 'payment.failed' && !$order->is_paid()) {
                     $order->update_meta_data('_ayuntra_payment_status', 'failed');
                     $order->update_status('failed', 'Payment failed via Razorpay webhook.');
@@ -569,11 +597,10 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
         $body = (array) $request->get_json_params();
         $raw_num  = trim(sanitize_text_field((string) ($body['order_number'] ?? '')));
         $clean_num = ltrim(strtoupper($raw_num), '#');
-        $order_id = (int) preg_replace('/\D/', '', $clean_num);
         $contact  = strtolower(trim(sanitize_text_field((string) ($body['contact'] ?? ''))));
 
-        $order = function_exists('wc_get_order') ? wc_get_order($order_id) : null;
-        if (!$order && function_exists('wc_get_orders') && $clean_num !== '') {
+        $order = null;
+        if (function_exists('wc_get_orders') && $clean_num !== '') {
             $matches = wc_get_orders([
                 'limit'      => 1,
                 'meta_key'   => '_order_number',
@@ -582,6 +609,9 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
             if (!empty($matches)) {
                 $order = $matches[0];
             }
+        }
+        if (!$order && ctype_digit($clean_num) && function_exists('wc_get_order')) {
+            $order = wc_get_order((int) $clean_num);
         }
         if (!$order) {
             return $this->fail('order_not_found', 'No matching order found.', 404);
@@ -647,6 +677,77 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
         }
         $this->record_order_history($id, $prev, 'cancelled', $reason);
         return $this->ok($this->serialize_order($order));
+    }
+
+    private function summarize_order_for_notification(WC_Order $order, int $last_seen_id): array {
+        $items = array_values($order->get_items());
+        $item_count = 0;
+        foreach ($items as $it) {
+            $item_count += (int) $it->get_quantity();
+        }
+        $first_item = !empty($items) ? $items[0] : null;
+        $first_name = $first_item ? $first_item->get_name() : 'Order items';
+        $items_summary = count($items) > 1
+            ? sprintf('%s + %d more', $first_name, count($items) - 1)
+            : ($first_item && $first_item->get_quantity() > 1 ? sprintf('%s × %d', $first_name, $first_item->get_quantity()) : $first_name);
+        $customer_name = trim($order->get_billing_first_name() . ' ' . $order->get_billing_last_name());
+        if ($customer_name === '') {
+            $customer_name = $order->get_billing_email() ?: 'Guest Customer';
+        }
+        $pay_status = $order->is_paid()
+            ? 'paid'
+            : ((string) $order->get_meta('_ayuntra_payment_status') ?: ($order->get_payment_method() === 'cod' ? 'cod_pending' : 'awaiting_payment'));
+        return [
+            'id'             => $order->get_id(),
+            'order_number'   => $order->get_order_number(),
+            'customer_name'  => $customer_name,
+            'customer_email' => $order->get_billing_email(),
+            'customer_phone' => $order->get_billing_phone(),
+            'status'         => $order->get_status(),
+            'payment_method' => $order->get_payment_method(),
+            'payment_status' => $pay_status,
+            'grand_total'    => (float) $order->get_total(),
+            'item_count'     => $item_count,
+            'items_summary'  => $items_summary,
+            'created_at'     => $order->get_date_created() ? $order->get_date_created()->date('c') : current_time('c'),
+            'is_new'         => $order->get_id() > $last_seen_id,
+        ];
+    }
+
+    public function admin_order_notifications(): WP_REST_Response {
+        $last_seen_id = (int) get_option('ayuntra_admin_last_seen_order_id', 0);
+        if (!function_exists('wc_get_orders')) {
+            return $this->ok(['unseen_count' => 0, 'last_seen_order_id' => $last_seen_id, 'latest_order_id' => 0, 'recent_orders' => []]);
+        }
+        $recent = wc_get_orders(['limit' => 12, 'orderby' => 'date', 'order' => 'DESC']);
+        $latest_id = !empty($recent) ? (int) $recent[0]->get_id() : 0;
+        $unseen_count = 0;
+        $all_recent = wc_get_orders(['limit' => 100, 'orderby' => 'ID', 'order' => 'DESC', 'return' => 'ids']);
+        foreach ($all_recent as $oid) {
+            if ((int) $oid > $last_seen_id) {
+                $unseen_count++;
+            }
+        }
+        return $this->ok([
+            'unseen_count'       => $unseen_count,
+            'last_seen_order_id' => $last_seen_id,
+            'latest_order_id'    => $latest_id,
+            'recent_orders'      => array_map(fn($o) => $this->summarize_order_for_notification($o, $last_seen_id), $recent),
+        ]);
+    }
+
+    public function admin_mark_orders_seen(WP_REST_Request $request): WP_REST_Response {
+        $body = (array) $request->get_json_params();
+        $prev_seen = (int) get_option('ayuntra_admin_last_seen_order_id', 0);
+        $max_id = 0;
+        if (function_exists('wc_get_orders')) {
+            $latest = wc_get_orders(['limit' => 1, 'orderby' => 'ID', 'order' => 'DESC', 'return' => 'ids']);
+            $max_id = !empty($latest) ? (int) $latest[0] : 0;
+        }
+        $target_id = !empty($body['last_order_id']) ? min($max_id, (int) $body['last_order_id']) : $max_id;
+        $next_seen = max($prev_seen, $target_id);
+        update_option('ayuntra_admin_last_seen_order_id', $next_seen, false);
+        return $this->ok(['last_seen_order_id' => $next_seen, 'unseen_count' => 0]);
     }
 
     public function admin_list_orders(WP_REST_Request $request): WP_REST_Response {

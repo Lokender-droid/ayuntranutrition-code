@@ -36,12 +36,11 @@ const AdminDashboardPage = lazy(() => import('./pages/admin/AdminDashboardPage')
 const HomepageBuilderPage = lazy(() => import('./pages/admin/HomepageBuilderPage').then((m) => ({ default: m.HomepageBuilderPage })));
 const AdminProductsPage = lazy(() => import('./pages/admin/AdminProductsPage').then((m) => ({ default: m.AdminProductsPage })));
 const AdminOrdersPage = lazy(() => import('./pages/admin/AdminOrdersPage').then((m) => ({ default: m.AdminOrdersPage })));
-const AdminCategoriesPage = lazy(() => import('./pages/admin/AdminCmsResourcesPage').then((m) => ({ default: m.AdminCategoriesPage })));
 const AdminCouponsPage = lazy(() => import('./pages/admin/AdminCmsResourcesPage').then((m) => ({ default: m.AdminCouponsPage })));
 const AdminShippingPage = lazy(() => import('./pages/admin/AdminCmsResourcesPage').then((m) => ({ default: m.AdminShippingPage })));
 const AdminCmsContentPage = lazy(() => import('./pages/admin/AdminCmsResourcesPage').then((m) => ({ default: m.AdminCmsContentPage })));
 const AdminMediaPage = lazy(() => import('./pages/admin/AdminCmsResourcesPage').then((m) => ({ default: m.AdminMediaPage })));
-const AdminUsersPage = lazy(() => import('./pages/admin/AdminCmsResourcesPage').then((m) => ({ default: m.AdminUsersPage })));
+const AdminUsersRolesPage = lazy(() => import('./pages/admin/AdminUsersRolesPage').then((m) => ({ default: m.AdminUsersRolesPage })));
 const AdminSettingsPage = lazy(() => import('./pages/admin/AdminCmsResourcesPage').then((m) => ({ default: m.AdminSettingsPage })));
 const AdminLogsPage = lazy(() => import('./pages/admin/AdminCmsResourcesPage').then((m) => ({ default: m.AdminLogsPage })));
 
@@ -82,7 +81,7 @@ export const App: React.FC = () => (
                   <Route element={<StoreLayout />}>
                     <Route path="/" element={<HomePage />} />
                     <Route path="/shop" element={<ShopPage />} />
-                    <Route path="/category/:slug" element={<ShopPage />} />
+                    <Route path="/category/*" element={<Navigate to="/shop" replace />} />
                     <Route path="/search" element={<ShopPage />} />
                     <Route path="/product/:slug" element={<ProductDetailPage />} />
                     <Route path="/cart" element={<CartPage />} />
@@ -112,13 +111,13 @@ export const App: React.FC = () => (
                     <Route index element={<AdminDashboardPage />} />
                     <Route path="homepage-builder" element={<HomepageBuilderPage />} />
                     <Route path="products" element={<AdminProductsPage />} />
-                    <Route path="categories" element={<AdminCategoriesPage />} />
+                    <Route path="categories" element={<Navigate to="/admin/products" replace />} />
                     <Route path="orders" element={<AdminOrdersPage />} />
                     <Route path="coupons" element={<AdminCouponsPage />} />
                     <Route path="shipping" element={<AdminShippingPage />} />
                     <Route path="cms" element={<AdminCmsContentPage />} />
                     <Route path="media" element={<AdminMediaPage />} />
-                    <Route path="users" element={<AdminUsersPage />} />
+                    <Route path="users" element={<AdminUsersRolesPage />} />
                     <Route path="settings" element={<AdminSettingsPage />} />
                     <Route path="logs" element={<AdminLogsPage />} />
                   </Route>

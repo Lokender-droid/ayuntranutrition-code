@@ -20,10 +20,10 @@ export const OrderTrackingPage: React.FC = () => {
   })();
 
   const [orderNumber, setOrderNumber] = useState(
-    params.get('order') || savedLast?.order || 'AYU-2026-1001',
+    params.get('order') || savedLast?.order || '',
   );
   const [contact, setContact] = useState(
-    params.get('contact') || savedLast?.contact || 'customer@ayuntranutrition.com',
+    params.get('contact') || savedLast?.contact || '',
   );
   const [order, setOrder] = useState<OrderRecord | null>(null);
   const [error, setError] = useState('');
@@ -48,13 +48,10 @@ export const OrderTrackingPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (params.get('order') && (params.get('contact') || savedLast?.contact)) {
-      performLookup(
-        params.get('order') || '',
-        params.get('contact') || savedLast?.contact || '',
-      );
-    } else if (!params.get('order')) {
-      performLookup(orderNumber, contact);
+    const initialOrder = params.get('order') || savedLast?.order || '';
+    const initialContact = params.get('contact') || savedLast?.contact || '';
+    if (initialOrder && initialContact) {
+      performLookup(initialOrder, initialContact);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -64,10 +61,11 @@ export const OrderTrackingPage: React.FC = () => {
     await performLookup(orderNumber, contact);
   };
 
+  const normalizedStatus = order?.status === 'on-hold' ? 'pending' : order?.status === 'completed' ? 'delivered' : order?.status;
   const activeStepIdx = order
-    ? Math.max(0, STEPS.indexOf(order.status === 'on-hold' ? 'pending' : order.status))
+    ? Math.max(0, STEPS.indexOf(normalizedStatus || 'pending'))
     : -1;
-  const isTerminalCancel = order?.status === 'cancelled' || order?.status === 'refunded';
+  const isTerminalCancel = order?.status === 'cancelled' || order?.status === 'refunded' || order?.status === 'failed';
 
   return (
     <div className="container-page py-8 sm:py-12 max-w-4xl">
@@ -85,25 +83,13 @@ export const OrderTrackingPage: React.FC = () => {
               <p className="text-xs sm:text-sm text-[#4D5E57]">Enter your order ID and billing email or 10-digit phone number</p>
             </div>
           </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              setOrderNumber('AYU-2026-1001');
-              setContact('customer@ayuntranutrition.com');
-              performLookup('AYU-2026-1001', 'customer@ayuntranutrition.com');
-            }}
-            className="rounded-full bg-[#EFE7D8] px-3.5 py-1.5 text-xs font-semibold text-[#0F241D] hover:bg-[#E2D8C4] cursor-pointer"
-          >
-            Load Sample Order
-          </button>
         </div>
 
         <form onSubmit={handleLookup} className="grid grid-cols-1 sm:grid-cols-12 gap-3">
           <input
             value={orderNumber}
             onChange={(e) => setOrderNumber(e.target.value)}
-            placeholder="Order # (e.g. AYU-2026-1001)"
+            placeholder="Order # (e.g. AYU-2026-1234)"
             aria-label="Order Number"
             className="sm:col-span-5 min-h-[46px] rounded-xl border border-[#D4CBB8] px-3.5 text-sm"
             required
@@ -140,7 +126,22 @@ export const OrderTrackingPage: React.FC = () => {
                   <span className="font-display text-xl sm:text-2xl font-bold text-[#0F241D]">
                     {order.order_number}
                   </span>
-                  <Badge tone={isTerminalCancel ? 'danger' : 'success'}>{order.status}</Badge>
+                  <Badge tone={isTerminalCancel ? 'danger' : normalizedStatus === 'pending' ? 'gold' : 'success'}>
+                    {order.status}
+                  </Badge>
+                  {order.payment_status && (
+                    <Badge
+                      tone={
+                        order.payment_status === 'paid'
+                          ? 'success'
+                          : order.payment_status === 'failed' || order.payment_status === 'upi_timeout' || order.payment_status === 'refunded'
+                            ? 'danger'
+                            : 'gold'
+                      }
+                    >
+                      Payment: {order.payment_status === 'cod_pending' ? 'COD' : order.payment_status.replace('_', ' ')}
+                    </Badge>
+                  )}
                 </div>
                 <div className="text-xs sm:text-sm text-[#4D5E57] mt-1">
                   Total: <strong className="text-[#0F241D]">{formatINR(order.grand_total)}</strong> •{' '}
@@ -229,15 +230,19 @@ export const OrderTrackingPage: React.FC = () => {
               <div className="rounded-2xl bg-[#FBF9F5] border border-[#E2D8C4] p-4 space-y-3">
                 <div className="text-xs font-bold uppercase tracking-wider text-[#9F5B2A]">Status Timeline</div>
                 <ol className="space-y-3 border-l-2 border-[#C9933B] pl-4">
-                  {order.history.map((h) => (
-                    <li key={h.id} className="text-sm">
-                      <div className="font-semibold text-[#0F241D] capitalize">{h.to_status}</div>
-                      <div className="text-xs text-[#4D5E57]">{h.note}</div>
-                      <div className="text-[11px] text-[#4D5E57]/80 mt-0.5">
-                        {new Date(h.created_at).toLocaleString('en-IN')}
-                      </div>
-                    </li>
-                  ))}
+                  {(order.history || []).length === 0 ? (
+                    <li className="text-xs text-[#4D5E57]">Order received — tracking updates will appear here.</li>
+                  ) : (
+                    order.history.map((h) => (
+                      <li key={h.id} className="text-sm">
+                        <div className="font-semibold text-[#0F241D] capitalize">{h.to_status}</div>
+                        <div className="text-xs text-[#4D5E57]">{h.note}</div>
+                        <div className="text-[11px] text-[#4D5E57]/80 mt-0.5">
+                          {new Date(h.created_at).toLocaleString('en-IN')}
+                        </div>
+                      </li>
+                    ))
+                  )}
                 </ol>
               </div>
             </div>

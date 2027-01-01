@@ -300,8 +300,23 @@ export const AccountDashboardPage: React.FC = () => {
                       {new Date(ord.created_at).toLocaleDateString('en-IN')} • {ord.payment_method.toUpperCase()}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Badge tone={ord.status === 'cancelled' ? 'danger' : 'success'}>{ord.status}</Badge>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Badge tone={ord.status === 'cancelled' || ord.status === 'refunded' || ord.status === 'failed' ? 'danger' : ord.status === 'pending' ? 'gold' : 'success'}>
+                      {ord.status}
+                    </Badge>
+                    {ord.payment_status && (
+                      <Badge
+                        tone={
+                          ord.payment_status === 'paid'
+                            ? 'success'
+                            : ord.payment_status === 'failed' || ord.payment_status === 'upi_timeout' || ord.payment_status === 'refunded'
+                              ? 'danger'
+                              : 'gold'
+                        }
+                      >
+                        {ord.payment_status === 'cod_pending' ? 'COD' : ord.payment_status.replace('_', ' ')}
+                      </Badge>
+                    )}
                     <span className="font-bold text-base text-[#0F241D]">{formatINR(ord.grand_total)}</span>
                   </div>
                 </div>
@@ -324,6 +339,12 @@ export const AccountDashboardPage: React.FC = () => {
                     <span className="text-[#4D5E57]">Awaiting courier pickup</span>
                   )}
                   <div className="flex flex-wrap items-center gap-3">
+                    <Link
+                      to={`/track-order?order=${encodeURIComponent(ord.order_number)}&contact=${encodeURIComponent(ord.billing?.email || user?.email || '')}`}
+                      className="inline-flex items-center gap-1 font-semibold text-[#3B6E5C] hover:underline"
+                    >
+                      Track Order
+                    </Link>
                     <button
                       type="button"
                       onClick={() => setInvoiceOrder(ord)}

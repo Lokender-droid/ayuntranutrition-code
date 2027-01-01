@@ -199,8 +199,27 @@ export interface User {
   email: string;
   phone?: string;
   role: string;
+  role_name?: string;
+  created_at?: string;
   address?: Record<string, string>;
   capabilities: string[];
+}
+
+export interface CapabilityItem {
+  key: string;
+  label: string;
+  group: string;
+}
+
+export interface RoleRecord {
+  slug: string;
+  name: string;
+  description: string;
+  capabilities: string[];
+  is_system: boolean;
+  user_count: number;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface SectionAddonBlock {
@@ -229,6 +248,19 @@ export interface ClinicalMetricItem {
   image_url?: string;
 }
 
+export interface BrandStorySlide {
+  id: string;
+  kicker: string;
+  title: string;
+  caption: string;
+  stat: string;
+  stat_label: string;
+  image_url: string;
+  image_alt?: string;
+  cta_url?: string;
+  image_fit?: 'cover' | 'contain';
+}
+
 export interface HomepageSectionContent {
   badge?: string;
   icon?: string;
@@ -254,6 +286,20 @@ export interface HomepageSectionContent {
   marquee_items?: string[];
   metrics?: ClinicalMetricItem[];
   addons?: SectionAddonBlock[];
+  story_badge?: string;
+  story_heading?: string;
+  story_highlight?: string;
+  story_description?: string;
+  story_image_url?: string;
+  story_image_alt?: string;
+  story_watermark?: string;
+  story_cta_primary_label?: string;
+  story_cta_primary_url?: string;
+  story_cta_secondary_label?: string;
+  story_cta_secondary_url?: string;
+  story_film_kicker?: string;
+  story_film_heading?: string;
+  story_slides?: BrandStorySlide[];
 }
 
 export interface HomepageResponsiveConfig {
@@ -331,6 +377,29 @@ export interface OrderRecord {
   }>;
   history: Array<{ id: number; from_status: string; to_status: string; note: string; actor_name: string; created_at: string }>;
   created_at: string;
+}
+
+export interface OrderNotificationItem {
+  id: number;
+  order_number: string;
+  customer_name: string;
+  customer_email: string;
+  customer_phone: string;
+  status: string;
+  payment_method: string;
+  payment_status: string;
+  grand_total: number;
+  item_count: number;
+  items_summary: string;
+  created_at: string;
+  is_new: boolean;
+}
+
+export interface OrderNotificationsPayload {
+  unseen_count: number;
+  last_seen_order_id: number;
+  latest_order_id: number;
+  recent_orders: OrderNotificationItem[];
 }
 
 export interface BootstrapPayload {

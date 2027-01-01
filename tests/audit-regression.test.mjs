@@ -338,7 +338,208 @@ async function main() {
     assert.equal(db.prepare('SELECT stock_quantity FROM products WHERE id = ?').get(pA).stock_quantity, 5, 'Refund webhook must restore stock');
     passed.push('Razorpay sig, amount check, webhook capture/replay & refund stock restore');
 
-    // 9. Logout revokes token immediately
+    // 9. Admin live purchase notifications & mark-seen workflow
+    const adminRow = db.prepare("SELECT email FROM users WHERE role = 'ayuntra_super_admin' LIMIT 1").get();
+    if (adminRow) {
+      db.prepare("UPDATE users SET password_hash = ? WHERE email = ?").run(
+        (await import(pathToFileURL(path.join(ROOT, 'dev-api', 'security.mjs')).href)).hashPassword('AuditAdmin@123'),
+        adminRow.email,
+      );
+      const admLoginRes = await req('/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: adminRow.email, password: 'AuditAdmin@123' }),
+      });
+      assert.equal(admLoginRes.status, 200);
+      const admToken = admLoginRes.json.data.token;
+
+      // Mark existing orders seen first
+      const seen0 = await req('/admin/order-notifications/mark-seen', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${admToken}` },
+        body: JSON.stringify({}),
+      });
+      assert.equal(seen0.status, 200);
+      assert.equal(seen0.json.data.unseen_count, 0);
+
+      // Customer places a fresh COD order
+      const cNotif = 'audit-notif-cart';
+      await req('/cart/items', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Ayuntra-Cart-Token': cNotif },
+        body: JSON.stringify({ product_id: pA, quantity: 1 }),
+      });
+      const newOrd = await req('/checkout/create-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Ayuntra-Cart-Token': cNotif, Authorization: `Bearer ${tokenA}` },
+        body: JSON.stringify({ payment_method: 'cod', shipping_address: addr }),
+      });
+      assert.equal(newOrd.status, 201);
+
+      // Admin notification bell immediately detects the new purchase
+      const notifRes = await req('/admin/order-notifications', {
+        headers: { Authorization: `Bearer ${admToken}` },
+      });
+      assert.equal(notifRes.status, 200);
+      assert.equal(notifRes.json.data.unseen_count, 1, 'Expected 1 unseen order after purchase');
+      assert.equal(notifRes.json.data.recent_orders[0].order_number, newOrd.json.data.order_number);
+      assert.equal(notifRes.json.data.recent_orders[0].is_new, true);
+      assert.ok(notifRes.json.data.recent_orders[0].items_summary.includes('Audit Prod A'));
+
+      // Analytics includes recent_orders & unseen_orders_count
+      const analyticsRes = await req('/admin/analytics', {
+        headers: { Authorization: `Bearer ${admToken}` },
+      });
+      assert.equal(analyticsRes.status, 200);
+      assert.equal(analyticsRes.json.data.unseen_orders_count, 1);
+      assert.ok(analyticsRes.json.data.recent_orders.length >= 1);
+
+      // Admin marks order shipped with AWB + internal staff note, verify tracking visibility & phone security
+      const trackWeakPhone = await req('/orders/track', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ order_number: newOrd.json.data.order_number, contact: '543210' }),
+      });
+      assert.equal(trackWeakPhone.status, 403, '6-digit partial phone must be rejected');
+
+      const updShip = await req(`/admin/orders/${newOrd.json.data.order_id}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${admToken}` },
+        body: JSON.stringify({
+          status: 'shipped',
+          courier_name: 'BlueDart Express',
+          tracking_number: 'BD123456789IN',
+          note: 'INTERNAL SECRET STAFF NOTE',
+          is_public: false,
+        }),
+      });
+      assert.equal(updShip.status, 200);
+
+      const trackOkPhone = await req('/orders/track', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ order_number: newOrd.json.data.order_number, contact: '+91 98765 43210' }),
+      });
+      assert.equal(trackOkPhone.status, 200);
+      assert.equal(trackOkPhone.json.data.status, 'shipped');
+      assert.equal(trackOkPhone.json.data.tracking_number, 'BD123456789IN');
+      assert.equal(trackOkPhone.json.data.courier_name, 'BlueDart Express');
+      assert.ok(
+        !trackOkPhone.json.data.history.some((h) => String(h.note || '').includes('INTERNAL SECRET STAFF NOTE')),
+        'Internal staff notes must not leak to customer tracking',
+      );
+
+      // Mark seen clears unseen count
+      const seen1 = await req('/admin/order-notifications/mark-seen', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${admToken}` },
+        body: JSON.stringify({ last_order_id: notifRes.json.data.latest_order_id }),
+      });
+      assert.equal(seen1.status, 200);
+      assert.equal(seen1.json.data.unseen_count, 0);
+
+      passed.push('Admin live purchase notifications, analytics recent orders & mark-seen');
+
+      // Verify upload security against real admin endpoint
+      const badUpload = await req('/admin/media/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${admToken}` },
+        body: JSON.stringify({ file_name: 'shell.php.png', mime_type: 'image/png', base64_data: Buffer.from('<?php phpinfo(); ?>').toString('base64') }),
+      });
+      assert.equal(badUpload.status, 422);
+      const mismatchUpload = await req('/admin/media/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${admToken}` },
+        body: JSON.stringify({ file_name: 'evil.html', mime_type: 'image/png', base64_data: Buffer.from('<script>alert(1)</script>').toString('base64') }),
+      });
+      assert.equal(mismatchUpload.status, 422);
+      passed.push('Upload security rejects executable/double-ext and MIME mismatch');
+
+      // Dynamic RBAC Roles & Users CRUD
+      const capsRes = await req('/admin/capabilities', { headers: { Authorization: `Bearer ${admToken}` } });
+      assert.equal(capsRes.status, 200);
+      assert.ok(capsRes.json.data.length >= 14, 'Expected full capability catalog');
+
+      const rolesBefore = await req('/admin/roles', { headers: { Authorization: `Bearer ${admToken}` } });
+      assert.equal(rolesBefore.status, 200);
+      assert.deepEqual(
+        rolesBefore.json.data.map((r) => r.slug).sort(),
+        ['ayuntra_super_admin', 'customer'],
+        'Only protected system roles should exist before custom role creation',
+      );
+
+      // Create custom role with orders permission only
+      const createRole = await req('/admin/roles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${admToken}` },
+        body: JSON.stringify({
+          name: 'Order Desk QA',
+          description: 'Handles order dispatch only',
+          capabilities: ['ayuntra_manage_orders'],
+        }),
+      });
+      assert.equal(createRole.status, 201);
+      assert.equal(createRole.json.data.slug, 'order_desk_qa');
+      assert.ok(createRole.json.data.capabilities.includes('ayuntra_access_admin'), 'Must auto-grant admin access');
+
+      // Create staff user assigned to custom role
+      const createStaff = await req('/admin/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${admToken}` },
+        body: JSON.stringify({
+          name: 'Order Staff',
+          email: 'orderstaff.qa@ayuntranutrition.com',
+          phone: '+91 98765 00001',
+          password: 'StaffPassword@123',
+          role: 'order_desk_qa',
+        }),
+      });
+      assert.equal(createStaff.status, 201);
+      const staffId = createStaff.json.data.id;
+
+      // Staff logs in & gets ONLY assigned permissions
+      const staffLogin = await req('/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'orderstaff.qa@ayuntranutrition.com', password: 'StaffPassword@123' }),
+      });
+      assert.equal(staffLogin.status, 200);
+      assert.equal(staffLogin.json.data.user.role_name, 'Order Desk QA');
+      const staffToken = staffLogin.json.data.token;
+
+      assert.equal((await req('/admin/orders', { headers: { Authorization: `Bearer ${staffToken}` } })).status, 200);
+      assert.equal((await req('/admin/users', { headers: { Authorization: `Bearer ${staffToken}` } })).status, 403);
+      assert.equal((await req('/admin/settings', { headers: { Authorization: `Bearer ${staffToken}` } })).status, 403);
+
+      // Live permission update takes effect immediately
+      const updRole = await req('/admin/roles/order_desk_qa', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${admToken}` },
+        body: JSON.stringify({ capabilities: ['ayuntra_manage_orders', 'ayuntra_view_logs'] }),
+      });
+      assert.equal(updRole.status, 200);
+      assert.equal((await req('/admin/activity-logs', { headers: { Authorization: `Bearer ${staffToken}` } })).status, 200);
+
+      // Deleting role in use is blocked (409)
+      const delInUse = await req('/admin/roles/order_desk_qa', {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${admToken}` },
+      });
+      assert.equal(delInUse.status, 409);
+
+      // Deleting system role or last Super Admin is blocked
+      assert.equal((await req('/admin/roles/ayuntra_super_admin', { method: 'DELETE', headers: { Authorization: `Bearer ${admToken}` } })).status, 400);
+      const superId = admLoginRes.json.data.user.id;
+      assert.equal((await req(`/admin/users/${superId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${admToken}` }, body: JSON.stringify({ role: 'customer' }) })).status, 409);
+      assert.equal((await req(`/admin/users/${superId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${admToken}` } })).status, 400);
+
+      // Delete staff user then delete custom role succeeds
+      assert.equal((await req(`/admin/users/${staffId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${admToken}` } })).status, 200);
+      assert.equal((await req('/admin/roles/order_desk_qa', { method: 'DELETE', headers: { Authorization: `Bearer ${admToken}` } })).status, 200);
+      passed.push('Dynamic RBAC roles & users CRUD, live enforcement & lockout guards');
+    }
+
+    // 10. Logout revokes token immediately
     const logoutRes = await req('/auth/logout', {
       method: 'POST',
       headers: { Authorization: `Bearer ${tokenA}` },
@@ -347,36 +548,6 @@ async function main() {
     const afterLogout = await req('/auth/me', { headers: { Authorization: `Bearer ${tokenA}` } });
     assert.equal(afterLogout.status, 401, 'Revoked token must be rejected immediately');
     passed.push('Server-side token revocation on logout');
-
-    // 10. Upload security rejects .php & mismatched ext/MIME
-    const adminLogin = await req('/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'admin@ayuntranutrition.com', password: 'Password@123' }),
-    });
-    if (adminLogin.status === 200) {
-      const admTok = adminLogin.json.data.token;
-      const badUpload = await req('/admin/media/upload', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${admTok}` },
-        body: JSON.stringify({ file_name: 'shell.php.png', mime_type: 'image/png', base64_data: Buffer.from('<?php phpinfo(); ?>').toString('base64') }),
-      });
-      assert.equal(badUpload.status, 422);
-      const mismatchUpload = await req('/admin/media/upload', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${admTok}` },
-        body: JSON.stringify({ file_name: 'evil.html', mime_type: 'image/png', base64_data: Buffer.from('<script>alert(1)</script>').toString('base64') }),
-      });
-      assert.equal(mismatchUpload.status, 422);
-      passed.push('Upload security rejects executable/double-ext and MIME mismatch');
-    } else {
-      // Fallback: test validateUploadMeta directly if admin password differs
-      const { validateUploadMeta, sanitizeSvgBuffer } = await import(pathToFileURL(path.join(ROOT, 'dev-api', 'security.mjs')).href);
-      assert.equal(validateUploadMeta('shell.php.png', 'image/png').valid, false);
-      assert.equal(validateUploadMeta('evil.html', 'image/png').valid, false);
-      assert.ok(!sanitizeSvgBuffer(Buffer.from('<svg onload="alert(1)"><script>x</script></svg>')).toString().includes('script'));
-      passed.push('Upload validator & SVG sanitizer (direct unit check)');
-    }
 
     console.log(JSON.stringify({ passed: true, total: passed.length, tests: passed }, null, 2));
   } finally {

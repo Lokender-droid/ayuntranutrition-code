@@ -281,6 +281,16 @@ export function initDatabase() {
       processed_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS roles (
+      slug TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT DEFAULT '',
+      capabilities_json TEXT NOT NULL DEFAULT '[]',
+      is_system INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_products_slug ON products(slug);
     CREATE INDEX IF NOT EXISTS idx_products_status_deleted ON products(status, deleted_at);
     CREATE INDEX IF NOT EXISTS idx_orders_user_id ON orders(user_id);
@@ -309,8 +319,36 @@ export function initDatabase() {
   if (!shipCols.includes('min_order_amount')) db.exec('ALTER TABLE shipping_rules ADD COLUMN min_order_amount REAL NOT NULL DEFAULT 0');
   if (!shipCols.includes('max_order_amount')) db.exec('ALTER TABLE shipping_rules ADD COLUMN max_order_amount REAL NULL');
 
+  // Ensure protected system roles always exist (all custom roles are managed from Admin Panel)
+  const roleNow = new Date().toISOString();
+  const superAdminCaps = [
+    'ayuntra_access_admin',
+    'ayuntra_manage_products',
+    'ayuntra_manage_orders',
+    'ayuntra_process_refunds',
+    'ayuntra_manage_cms',
+    'ayuntra_publish_homepage',
+    'ayuntra_manage_marketing',
+    'ayuntra_manage_shipping',
+    'ayuntra_manage_media',
+    'ayuntra_manage_settings',
+    'ayuntra_manage_users',
+    'ayuntra_view_customers',
+    'ayuntra_view_logs',
+    'ayuntra_export_data',
+  ];
+  db.prepare(
+    `INSERT INTO roles (slug, name, description, capabilities_json, is_system, created_at, updated_at)
+     VALUES ('ayuntra_super_admin', 'Super Admin', 'Full platform ownership and RBAC role management.', ?, 1, ?, ?)
+     ON CONFLICT(slug) DO NOTHING`,
+  ).run(JSON.stringify(superAdminCaps), roleNow, roleNow);
+  db.prepare(
+    `INSERT INTO roles (slug, name, description, capabilities_json, is_system, created_at, updated_at)
+     VALUES ('customer', 'Customer', 'Standard storefront customer account.', '[]', 1, ?, ?)
+     ON CONFLICT(slug) DO NOTHING`,
+  ).run(roleNow, roleNow);
+
   seedIfEmpty();
-  seedExtraReviews();
 }
 
 function seedIfEmpty() {
@@ -365,44 +403,21 @@ function seedIfEmpty() {
   db.prepare('INSERT INTO settings (key, value_json) VALUES (?, ?)').run('store_settings', JSON.stringify(publicSettings));
   db.prepare('INSERT INTO settings (key, value_json) VALUES (?, ?)').run('razorpay_secrets', JSON.stringify(privateSecrets));
 
-  // 2. Seed Users across all 7 RBAC roles + Customer
-  const demoPass = hashPassword('Ayuntra@2026');
-  const users = [
-    ['Aarav Sharma', 'superadmin@ayuntranutrition.com', '+91 98450 11223', 'ayuntra_super_admin'],
-    ['Kavya Nair', 'store@ayuntranutrition.com', '+91 98450 22334', 'ayuntra_store_manager'],
-    ['Dr. Rohan Verma', 'products@ayuntranutrition.com', '+91 98450 33445', 'ayuntra_product_manager'],
-    ['Vikram Deshmukh', 'orders@ayuntranutrition.com', '+91 98450 44556', 'ayuntra_order_manager'],
-    ['Ananya Iyer', 'content@ayuntranutrition.com', '+91 98450 55667', 'ayuntra_content_manager'],
-    ['Siddharth Rao', 'marketing@ayuntranutrition.com', '+91 98450 66778', 'ayuntra_marketing_manager'],
-    ['Neha Kapoor', 'support@ayuntranutrition.com', '+91 98450 77889', 'ayuntra_customer_support'],
-    ['Priya Menon', 'customer@ayuntranutrition.com', '+91 99001 44556', 'customer'],
-  ];
-  const insertUser = db.prepare(
+  // 2. Seed single bootstrap Super Admin only — create & assign all other users/roles from Admin Panel
+  const adminPass = hashPassword(process.env.AYUNTRA_BOOTSTRAP_ADMIN_PASSWORD || 'Ayuntra@2026');
+  db.prepare(
     'INSERT INTO users (name, email, phone, password_hash, role, address_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  ).run(
+    'Super Admin',
+    'superadmin@ayuntranutrition.com',
+    '+91 93110 47121',
+    adminPass,
+    'ayuntra_super_admin',
+    JSON.stringify({ address_1: 'Office No. BH-817-818, Sector 81', city: 'Faridabad', state: 'Haryana', postcode: '121004' }),
+    now,
   );
-  for (const [name, email, phone, role] of users) {
-    insertUser.run(
-      name,
-      email,
-      phone,
-      demoPass,
-      role,
-      JSON.stringify({ address_1: '42 Indiranagar 100ft Rd', city: 'Bengaluru', state: 'Karnataka', postcode: '560038' }),
-      now,
-    );
-  }
 
-  // 3. Seed Categories
-  const categories = [
-    ['Adaptogens & Stress', 'adaptogens-stress', 'Standardized botanical extracts for cortisol balance, resilience, and deep sleep.', '/images/cat-adaptogens.svg', 1],
-    ['Strength & Vitality', 'strength-vitality', 'Pure Himalayan Shilajit, Safed Musli, and performance minerals for peak energy.', '/images/cat-strength.svg', 2],
-    ['Plant Proteins', 'plant-proteins', 'Fermented pea & brown rice isolate with digestive enzymes — zero bloating.', '/images/cat-protein.svg', 3],
-    ['Hydration & Electrolytes', 'hydration-electrolytes', 'Clean coconut-mineral hydration salts with zero refined sugar.', '/images/cat-hydration.svg', 4],
-    ['Gut & Immunity', 'gut-immunity', 'Triphala prebiotics, liposomal curcumin, and daily immune defense.', '/images/cat-immunity.svg', 5],
-    ['Daily Stacks', 'daily-stacks', 'Synergistic AM-to-PM protocol bundles engineered for value and consistency.', '/images/cat-stacks.svg', 6],
-  ];
-  const insertCat = db.prepare('INSERT INTO categories (name, slug, description, image_url, sort_order) VALUES (?, ?, ?, ?, ?)');
-  for (const c of categories) insertCat.run(...c);
+  // Categories removed per storefront configuration (clean direct catalog).
 
   // 4. Seed 12 Clinical Products
   const products = [
@@ -793,13 +808,6 @@ function seedIfEmpty() {
       background_color: '#0F241D',
       layout_variant: 'split-editorial',
     }],
-    ['category_grid', 'Targeted Daily Protocols', 2, {
-      badge: 'SHOP BY HEALTH GOAL',
-      heading: 'Targeted Daily Protocols',
-      description: 'Precision botanicals and clean macros tailored to stress resilience, strength, hydration, and gut longevity.',
-      background_color: '#FBF9F5',
-      layout_variant: 'grid-6',
-    }],
     ['featured_products', 'Bestselling Formulations', 3, {
       badge: 'CLINICAL BESTSELLERS',
       heading: 'Most Trusted Rituals',
@@ -892,12 +900,10 @@ function seedIfEmpty() {
   banners.forEach(([t, sub, link, img, meta], idx) => insertCms.run('banner', `banner-${idx + 1}`, t, sub, link, img, JSON.stringify(meta), idx + 1, now, now));
 
   const navs = [
-    ['Shop All', '/shop', 'Browse full clinical catalog', { mega: true, icon: 'ShoppingBag', show_in_desktop: true, show_in_mobile: true }],
-    ['Adaptogens', '/category/adaptogens-stress', 'KSM-66, Magnesium & Calm', { mega: false, icon: 'Leaf', show_in_desktop: true, show_in_mobile: true }],
-    ['Strength & Shilajit', '/category/strength-vitality', 'Pure resin & creatine', { mega: false, icon: 'Zap', show_in_desktop: true, show_in_mobile: true }],
-    ['Plant Protein', '/category/plant-proteins', 'Fermented clean protein', { mega: false, icon: 'Package', show_in_desktop: true, show_in_mobile: true }],
-    ['Our Science', '/about', 'NABL lab testing & sourcing', { mega: false, icon: 'FlaskConical', show_in_desktop: true, show_in_mobile: true }],
-    ['Journal', '/blog', 'Clinical guides & protocols', { mega: false, icon: 'BookOpen', show_in_desktop: true, show_in_mobile: true }],
+    ['Home', '/', 'Back to homepage', { mega: false, show_in_desktop: true, show_in_mobile: true }],
+    ['Shop All', '/shop', 'Browse full clinical catalog', { mega: false, show_in_desktop: true, show_in_mobile: true }],
+    ['About Us', '/about', 'About Ayuntra Nutrition & HK Pharmaceuticals', { mega: false, show_in_desktop: true, show_in_mobile: true }],
+    ["Blog's", '/blog', 'Wellness articles & guides', { mega: false, show_in_desktop: true, show_in_mobile: true }],
   ];
   navs.forEach(([t, url, sub, meta], idx) => insertCms.run('nav_item', `nav-${idx + 1}`, t, sub, url, '', JSON.stringify(meta), idx + 1, now, now));
 
@@ -950,62 +956,5 @@ function seedIfEmpty() {
   ];
   for (const b of posts) insertBlog.run(...b, now);
 
-  // 9. Seed Sample Order for Testing Order Tracking & Admin Order Management
-  const sampleBilling = JSON.stringify({
-    first_name: 'Priya',
-    last_name: 'Menon',
-    email: 'customer@ayuntranutrition.com',
-    phone: '9900144556',
-    address_1: '42 Indiranagar 100ft Rd',
-    city: 'Bengaluru',
-    state: 'Karnataka',
-    postcode: '560038',
-  });
-  const sampleItems = JSON.stringify([
-    { product_id: 1, variant_id: 101, name: 'KSM-66 Ashwagandha Gold 600mg', quantity: 1, price: 799, line_total: 799 },
-    { product_id: 2, variant_id: 201, name: 'Pure Himalayan Shilajit Resin Gold', quantity: 1, price: 1499, line_total: 1499 },
-  ]);
-  db.prepare(`
-    INSERT INTO orders (
-      order_number, user_id, status, payment_method, payment_status,
-      subtotal, discount_total, tax_total, shipping_total, cod_fee, grand_total,
-      tracking_number, courier_name, billing_json, items_json, created_at, updated_at
-    ) VALUES (?, ?, 'shipped', 'razorpay', 'paid', 2298, 229.8, 413.64, 0, 0, 2481.84, 'BLR78492011IN', 'BlueDart Express', ?, ?, ?, ?)
-  `).run('AYU-2026-1001', 8, sampleBilling, sampleItems, now, now);
-
-  db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, actor_id, actor_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
-    1,
-    'new',
-    'processing',
-    'Razorpay payment verified (pay_demo_1001).',
-    8,
-    'Priya Menon',
-    now,
-  );
-  db.prepare('INSERT INTO order_status_history (order_id, from_status, to_status, note, actor_id, actor_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
-    1,
-    'processing',
-    'shipped',
-    'Dispatched via BlueDart Express (AWB: BLR78492011IN).',
-    4,
-    'Vikram Deshmukh',
-    now,
-  );
-}
-
-function seedExtraReviews() {
-  const count = db.prepare('SELECT COUNT(*) AS c FROM product_reviews').get().c;
-  if (count > 0) return;
-  const now = new Date().toISOString();
-  const reviews = [
-    [1, 8, 'Priya Menon', 5, 'Noticeable calm within 2 weeks', 'Zero stomach upset unlike cheaper root+leaf blends. My deep sleep duration improved consistently.', 1],
-    [1, null, 'Karthik Reddy', 5, 'Clean recovery after evening runs', 'Love that the batch COA and 5% withanolides are printed transparently.', 1],
-    [2, 8, 'Priya Menon', 5, 'Purest resin texture', 'Dissolves cleanly in warm water with zero gritty residue. Great morning focus without caffeine crash.', 1],
-    [3, null, 'Rohan Deshpande', 5, 'Zero bloating plant protein', 'Finally a fermented pea + rice protein in India that mixes smooth and tastes like real cacao.', 1],
-    [4, null, 'Arjun Mehta', 5, 'Saved my marathon training', 'Balanced sodium-potassium without syrupy sweetness.', 1],
-  ];
-  const stmt = db.prepare(
-    'INSERT INTO product_reviews (product_id, user_id, author_name, rating, title, comment, verified_purchase, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-  );
-  for (const r of reviews) stmt.run(...r, now);
+  // Clean initial state: do not seed fake orders or fake product reviews.
 }

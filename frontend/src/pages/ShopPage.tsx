@@ -1,9 +1,9 @@
-import React, { useMemo } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import React from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Search, SlidersHorizontal, X } from 'lucide-react';
 import { apiRequest, formatApiError } from '../lib/api';
-import { useCategories, useWishlist } from '../hooks/useBootstrap';
+import { useWishlist } from '../hooks/useBootstrap';
 import { useToast } from '../context/ToastContext';
 import { ProductCard } from '../components/ui/ProductCard';
 import { Breadcrumbs } from '../components/ui/Breadcrumbs';
@@ -11,7 +11,6 @@ import { SeoHead } from '../components/ui/SeoHead';
 import type { Product } from '../types/commerce';
 
 export const ShopPage: React.FC = () => {
-  const { slug } = useParams();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -22,11 +21,8 @@ export const ShopPage: React.FC = () => {
   const maxPrice = searchParams.get('max_price') || '';
   const page = Math.max(1, Number(searchParams.get('page') || 1));
 
-  const { data: categories = [] } = useCategories();
   const { wishlistIds, toggle } = useWishlist();
   const { pushToast } = useToast();
-
-  const activeCategory = slug || '';
 
   const updateFilterParams = (patch: Record<string, string | null>, resetPage = true) => {
     const next = new URLSearchParams(searchParams);
@@ -38,27 +34,18 @@ export const ShopPage: React.FC = () => {
     setSearchParams(next);
   };
 
-  const selectCategory = (nextSlug: string) => {
-    const next = new URLSearchParams(searchParams);
-    next.delete('page');
-    const qs = next.toString();
-    navigate(nextSlug ? `/category/${nextSlug}${qs ? `?${qs}` : ''}` : `/shop${qs ? `?${qs}` : ''}`);
-    window.dispatchEvent(new CustomEvent('ayuntra-scroll-top'));
-  };
-
   const clearAllFilters = () => {
-    navigate(activeCategory ? `/category/${activeCategory}` : '/shop');
+    navigate('/shop');
   };
 
   const { data: res, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['shop-products', activeCategory, search, sort, inStockOnly, minPrice, maxPrice, page],
+    queryKey: ['shop-products', search, sort, inStockOnly, minPrice, maxPrice, page],
     queryFn: async () => {
       const qs = new URLSearchParams({
         page: String(page),
         per_page: '12',
         sort,
       });
-      if (activeCategory) qs.set('category', activeCategory);
       if (search.trim()) qs.set('search', search.trim());
       if (inStockOnly) qs.set('in_stock', 'true');
       if (minPrice.trim()) qs.set('min_price', minPrice.trim());
@@ -67,87 +54,46 @@ export const ShopPage: React.FC = () => {
     },
   });
 
-  const activeCatObj = useMemo(
-    () => categories.find((c) => c.slug === activeCategory),
-    [categories, activeCategory],
-  );
-
   const handleWishlist = async (pid: number) => {
     const saved = await toggle(pid);
     pushToast(saved ? 'Saved to wishlist' : 'Removed from wishlist');
   };
 
   const hasActiveFilters = Boolean(search || inStockOnly || minPrice || maxPrice || sort !== 'newest');
-  const title = activeCatObj ? `${activeCatObj.name} | Ayuntra Nutrition` : 'Shop Clinical Formulations | Ayuntra Nutrition';
-  const canonicalPath = slug ? `/category/${slug}` : '/shop';
+  const title = 'Shop Clinical Formulations | Ayuntra Nutrition';
+  const canonicalPath = '/shop';
 
   return (
     <div className="container-page py-8 sm:py-12">
       <SeoHead
         title={title}
-        description={
-          activeCatObj?.description ||
-          'Browse lab-tested Ayurvedic adaptogens, Himalayan Shilajit, fermented plant protein, and hydration salts.'
-        }
+        description="Browse lab-tested Ayurvedic adaptogens, Weight Loss Effervescent Tablets, and daily wellness combos."
         canonicalPath={canonicalPath}
         jsonLd={{
           '@context': 'https://schema.org',
           '@type': 'CollectionPage',
-          name: activeCatObj ? activeCatObj.name : 'All Formulations',
+          name: 'All Formulations',
           url: typeof window !== 'undefined' ? `${window.location.origin}${canonicalPath}` : undefined,
         }}
       />
 
-      <Breadcrumbs
-        items={
-          activeCatObj
-            ? [{ label: 'Shop', to: '/shop' }, { label: activeCatObj.name }]
-            : [{ label: 'Shop All Formulations' }]
-        }
-      />
+      <Breadcrumbs items={[{ label: 'Shop All Formulations' }]} />
 
       <div className="rounded-3xl bg-[#0F241D] text-[#FBF9F5] p-6 sm:p-10 mb-8">
         <span className="text-xs font-bold uppercase tracking-widest text-[#E5BA68]">
-          {activeCatObj ? 'Category Protocol' : 'Full Clinical Catalog'}
+          Full Clinical Catalog
         </span>
         <h1 className="font-display text-2xl sm:text-4xl font-bold mt-1">
-          {activeCatObj ? activeCatObj.name : 'All Formulations'}
+          All Formulations
         </h1>
         <p className="text-sm sm:text-base text-[#BFD4CB] mt-2 max-w-2xl">
-          {activeCatObj?.description ||
-            'Standardized active extracts, heavy-metal screened, with full-disclosure supplement facts.'}
+          Standardized active extracts, heavy-metal screened, with full-disclosure supplement facts.
         </p>
       </div>
 
       {/* Filters Bar (Synchronized with URL) */}
       <div className="flex flex-col gap-4 mb-6 rounded-2xl border border-[#E2D8C4] bg-white p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => selectCategory('')}
-            className={`min-h-[40px] rounded-full px-4 text-xs font-semibold cursor-pointer transition-colors ${
-              !activeCategory ? 'bg-[#0F241D] text-white' : 'bg-[#EFE7D8] text-[#111D18] hover:bg-[#E2D8C4]'
-            }`}
-          >
-            All
-          </button>
-          {categories.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => selectCategory(cat.slug)}
-              className={`min-h-[40px] rounded-full px-4 text-xs font-semibold cursor-pointer transition-colors ${
-                activeCategory === cat.slug
-                  ? 'bg-[#0F241D] text-white'
-                  : 'bg-[#EFE7D8] text-[#111D18] hover:bg-[#E2D8C4]'
-              }`}
-            >
-              {cat.name}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-2 border-t border-[#EFE7D8]">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative flex-1 sm:flex-initial">
               <Search className="h-4 w-4 text-[#4D5E57] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -251,7 +197,6 @@ export const ShopPage: React.FC = () => {
             type="button"
             onClick={() => {
               clearAllFilters();
-              selectCategory('');
             }}
             className="min-h-[42px] rounded-full bg-[#0F241D] px-6 py-2.5 text-sm font-semibold text-white cursor-pointer"
           >

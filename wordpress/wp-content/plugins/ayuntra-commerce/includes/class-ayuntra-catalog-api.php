@@ -39,11 +39,6 @@ final class Ayuntra_Catalog_API extends Ayuntra_REST_Controller {
             'callback'            => [$this, 'notify_stock'],
             'permission_callback' => '__return_true',
         ]);
-        register_rest_route($this->namespace, '/categories', [
-            'methods'             => WP_REST_Server::READABLE,
-            'callback'            => [$this, 'list_categories'],
-            'permission_callback' => '__return_true',
-        ]);
 
         // Admin Product CRUD
         register_rest_route($this->namespace, '/admin/products', [
@@ -89,32 +84,6 @@ final class Ayuntra_Catalog_API extends Ayuntra_REST_Controller {
             'methods'             => WP_REST_Server::DELETABLE,
             'callback'            => [$this, 'admin_delete_review'],
             'permission_callback' => fn() => $this->require_capability('ayuntra_manage_products'),
-        ]);
-
-        // Admin Category CRUD
-        register_rest_route($this->namespace, '/admin/categories', [
-            [
-                'methods'             => WP_REST_Server::READABLE,
-                'callback'            => [$this, 'list_categories'],
-                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_categories'),
-            ],
-            [
-                'methods'             => WP_REST_Server::CREATABLE,
-                'callback'            => [$this, 'admin_create_category'],
-                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_categories'),
-            ],
-        ]);
-        register_rest_route($this->namespace, '/admin/categories/(?P<id>\d+)', [
-            [
-                'methods'             => WP_REST_Server::EDITABLE,
-                'callback'            => [$this, 'admin_update_category'],
-                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_categories'),
-            ],
-            [
-                'methods'             => WP_REST_Server::DELETABLE,
-                'callback'            => [$this, 'admin_delete_category'],
-                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_categories'),
-            ],
         ]);
     }
 

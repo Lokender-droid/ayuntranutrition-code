@@ -85,7 +85,7 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
         <div className="mt-4 space-y-2">
           <div className="flex items-center justify-between gap-2 text-xs text-[#4D5E57]">
             <span className="truncate font-bold uppercase tracking-[0.14em] text-[10px] text-[#9F5B2A]">
-              {product.categories[0]?.name || 'Clinical Formula'}
+              Clinical Formula
             </span>
             <span className="inline-flex items-center gap-1 shrink-0 rounded-full bg-[#FAF6ED] border border-[#EFE7D8] px-2 py-0.5 text-[11px] font-bold text-[#0F241D]">
               <Star className="h-3 w-3 fill-[#C9933B] text-[#C9933B]" />
