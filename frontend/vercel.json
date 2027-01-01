@@ -1,6 +1,18 @@
 {
   "rewrites": [
     {
+      "source": "/wp-json/:path*",
+      "destination": "https://ayuntra-nutrition-api.onrender.com/wp-json/:path*"
+    },
+    {
+      "source": "/uploads/:path*",
+      "destination": "https://ayuntra-nutrition-api.onrender.com/uploads/:path*"
+    },
+    {
+      "source": "/ayuntra-sitemap.xml",
+      "destination": "https://ayuntra-nutrition-api.onrender.com/ayuntra-sitemap.xml"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
