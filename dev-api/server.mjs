@@ -4,6 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { db, initDatabase } from './db.mjs';
+import { applyBundledSeedIfRequested } from './import-seed.mjs';
 import {
   ROLE_MATRIX,
   hashPassword,
@@ -29,6 +30,7 @@ const UPLOADS_DIR = process.env.AYUNTRA_UPLOADS_DIR || path.join(__dirname, 'upl
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 initDatabase();
+applyBundledSeedIfRequested(db, UPLOADS_DIR);
 
 const PORT = Number(process.env.PORT || process.env.AYUNTRA_API_PORT || 4100);
 const HOST = process.env.HOST || '0.0.0.0';

@@ -2,7 +2,8 @@ FROM node:24-slim
 
 WORKDIR /app
 
-COPY *.mjs ./
+COPY dev-api/*.mjs ./
+COPY wordpress/wp-content/plugins/ayuntra-commerce/seed ./seed
 
 ENV NODE_ENV=production
 ENV HOST=0.0.0.0
