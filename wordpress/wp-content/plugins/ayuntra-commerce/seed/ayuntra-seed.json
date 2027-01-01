@@ -1,0 +1,906 @@
+{
+  "version": "1.0.0",
+  "exported_at": "2027-01-01T14:17:33.356Z",
+  "settings": {
+    "footer_logo_url": "",
+    "office_address": "Office No. BH-817-818, 8th Floor,\nPuri Business Hub, Sector 81,\nFaridabad, Haryana - 121004, India",
+    "footer_promise_title": "Your wellness our promise",
+    "footer_description": "Discover a smarter approach to nutrition with products designed to complement your fitness journey and support your wellness goals.",
+    "footer_closing_line": "Your Goals. Your Strength. Your Ayuntra.",
+    "footer_quick_links_heading": "Quick Links",
+    "footer_policies_heading": "Services",
+    "copyright_text": "Copyright © 2026 | Ayuntra Nutrition",
+    "footer_quick_links": [
+      {
+        "id": "ql-home",
+        "label": "Home",
+        "url": "/",
+        "is_active": true
+      },
+      {
+        "id": "ql-about",
+        "label": "About",
+        "url": "/about",
+        "is_active": true
+      },
+      {
+        "id": "ql-products",
+        "label": "Products",
+        "url": "/shop",
+        "is_active": true
+      },
+      {
+        "id": "ql-contact",
+        "label": "Contact",
+        "url": "/contact",
+        "is_active": true
+      }
+    ],
+    "social_links": [
+      {
+        "id": "soc-youtube",
+        "platform": "youtube",
+        "label": "YouTube",
+        "url": "https://www.youtube.com/@AYUNTRANUTRITION",
+        "is_active": true
+      },
+      {
+        "id": "soc-facebook",
+        "platform": "facebook",
+        "label": "Facebook",
+        "url": "https://www.facebook.com/people/Ayuntra-Nutrition/61594817783055/",
+        "is_active": true
+      },
+      {
+        "id": "soc-instagram",
+        "platform": "instagram",
+        "label": "Instagram",
+        "url": "https://www.instagram.com/ayuntranutrition/",
+        "is_active": true
+      },
+      {
+        "id": "soc-threads",
+        "platform": "threads",
+        "label": "Threads",
+        "url": "https://www.threads.com/login/?next=https%3A%2F%2Fwww.threads.com%2F%40ayuntranutrition%2F",
+        "is_active": true
+      },
+      {
+        "id": "soc-whatsapp",
+        "platform": "whatsapp",
+        "label": "WhatsApp",
+        "url": "https://wa.me/919311047121",
+        "is_active": true
+      }
+    ],
+    "brand_name": "",
+    "tagline": "",
+    "currency": "INR",
+    "currency_symbol": "₹",
+    "announcement_text": "Free Express Shipping above ₹999 • NABL Lab-Tested Purity • Use code AYUNTRA10 for 10% Off",
+    "support_email": "ayuntranutrition2025@gmail.com",
+    "support_phone": "+91 93110 47121",
+    "gst_default_percent": 18,
+    "cod_enabled": true,
+    "razorpay_enabled": true,
+    "razorpay_key_id": "",
+    "seo_default_title": "Ayuntra Nutrition | Clinical Ayurvedic Supplements & Clean Performance",
+    "seo_default_description": "Third-party lab-tested KSM-66 Ashwagandha, Himalayan Shilajit Gold, Plant Protein Isolate, and hydration formulas engineered in GMP-certified Indian facilities.",
+    "logo_url": "__AYUNTRA_SEED_UPLOAD__/1798801299680-ayuntra-logo.webp"
+  },
+  "products": [
+    {
+      "name": "Ayuntra Nutrition Wellness Kit Combo – Weight Loss Effervescent Tablets & KSM-66 Ashwagandha Capsules",
+      "slug": "ayuntra-nutrition-wellness-kit-combo-weight-loss-effervescent-tablets-ksm-66-ashwagandha-capsules-ntf",
+      "sku": "AYU-7432",
+      "short_description": "✓ Supports Healthy Weight Management.\n✓ Refreshing Green Apple Flavour.\n✓ Convenient Daily Wellness Combo.",
+      "description": "Ayuntra Nutrition Wellness Kit Combo – Weight Loss Effervescent Tablets & KSM-66 Ashwagandha Capsules\nUpgrade your daily wellness routine with the Ayuntra Nutrition Wellness Kit Combo, a thoughtfully curated combination of Weight Loss Effervescent Tablets and KSM-66 Ashwagandha Capsules. This convenient wellness bundle brings together a refreshing Green Apple-flavoured effervescent formula and a nutrient-enriched Ashwagandha supplement to complement your everyday wellness goals.\n\nCombining seven functional ingredients in the Weight Loss Effervescent Tablets with KSM-66 Ashwagandha, Vitamin D3, Vitamin B6 and Magnesium in the capsules, this kit offers a convenient way to incorporate nutritional supplements into a balanced and active lifestyle.\n\nKey Benefits\nWeight Management Support: Combines L-Carnitine L-Tartrate, Green Tea Extract, Garcinia Cambogia, Apple Cider Vinegar and other functional ingredients to complement a weight-management routine.\nMetabolic Wellness: Contains ingredients associated with normal energy metabolism and everyday nutritional support.\nRefreshing Green Apple Flavour: Enjoy a convenient effervescent tablet format with a refreshing fruity taste.\nKSM-66 Ashwagandha: Features a standardized, root-only Ashwagandha extract to complement everyday stress-management and wellness routines.\nVitamin and Mineral Support: Enriched with Vitamin D3, Vitamin B6 and Magnesium to support normal immune function, energy metabolism and muscle function.\nConvenient Wellness Combination: Combines two nutritional supplements in one easy-to-manage package.\nWhat’s Included in Your Wellness Kit?\n1. Ayuntra Weight Loss Effervescent Tablets\n\nQuantity: 2 Packs\nTablets per Pack: 15\nTotal Tablets: 30\nFlavour: Green Apple\n2. Ayuntra KSM-66 Ashwagandha Capsules\n\nQuantity: 1 Bottle\nTotal Capsules: 60\nKSM-66 Ashwagandha Extract: 600 mg (as specified on the individual product page)\nAdditional Nutrients: Vitamin D3, Vitamin B6 and Magnesium\nComplete Key Ingredient Breakdown\n1. Weight Loss Effervescent Tablets – Green Apple Flavour\nFormulated with a combination of seven functional ingredients to complement your daily nutritional and weight-management routine.\n\nKey Ingredients:\n\nL-Carnitine L-Tartrate: Plays an important role in transporting fatty acids for energy production and supports normal energy metabolism.\nGreen Tea Extract: A botanical extract containing naturally occurring catechins and other plant compounds with antioxidant properties.\nGarcinia Cambogia Extract: A plant-derived ingredient containing hydroxycitric acid (HCA), commonly included in weight-management formulations.\nApple Cider Vinegar (ACV): A popular vinegar-derived ingredient used in nutritional and wellness supplements.\nVitamin C: An essential vitamin that contributes to normal immune system function and helps protect cells against oxidative stress.\nInulin: A prebiotic dietary fibre that helps nourish beneficial gut bacteria and supports digestive health.\nCaffeine: A naturally occurring stimulant that helps support alertness and temporarily reduce feelings of fatigue.\n2. KSM-66 Ashwagandha Capsules – 60 Capsules\nA nutrient-enriched formulation combining standardized Ashwagandha root extract with essential vitamins and minerals.\n\nKey Ingredients:\n\nKSM-66 Ashwagandha Root Extract (600 mg): A standardized, full-spectrum, root-only Ashwagandha extract studied for its potential role in supporting stress management, relaxation and everyday wellness.\nVitamin D3: Supports normal immune system function, calcium absorption and bone health.\nVitamin B6: Contributes to normal energy-yielding metabolism, nervous system function and immune system function.\nMagnesium: An essential mineral that supports normal muscle and nerve function and contributes to normal energy metabolism.\nHow to Use\nWeight Loss Effervescent Tablets:\nDissolve one tablet in approximately 200 ml of water and allow it to dissolve completely before drinking. Follow the recommended daily serving and usage instructions on the product packaging.\n\nKSM-66 Ashwagandha Capsules:\nConsume the capsules according to the recommended dosage and directions printed on the product packaging.\n\nDo not exceed the recommended daily serving. Consult a healthcare professional before combining supplements, particularly if you take medication or have an existing medical condition.\n\nWhy Choose Ayuntra Nutrition Wellness Kit Combo?\nThe Ayuntra Nutrition Wellness Kit brings together two thoughtfully selected nutritional supplements to complement your everyday wellness routine.\n\nWith a refreshing Green Apple-flavoured effervescent formula and KSM-66 Ashwagandha Capsules enriched with Vitamin D3, Vitamin B6 and Magnesium, this combination offers convenience and nutritional variety in one complete package.\n\nWhether you are working towards your fitness goals, maintaining an active lifestyle or building consistent daily wellness habits, Ayuntra makes it easier to keep your nutritional essentials together.\n\nProduct Specifications\nBrand: Ayuntra Nutrition\nProduct: Wellness Kit Combo\nCombo Type: Fixed Combination Pack\nWeight Loss Tablets: 30 Effervescent Tablets\nAshwagandha Capsules: 60 Capsules\nEffervescent Flavour: Green Apple\nAshwagandha Extract: KSM-66 Root Extract\nAdditional Nutrients: Vitamin D3, Vitamin B6 and Magnesium\nImportant Information\nThis product is a nutritional supplement and is not intended to diagnose, treat, cure or prevent any disease.\nThese supplements should be used alongside a balanced diet and healthy lifestyle.\nIndividual results may vary.\nFollow the recommended usage and storage instructions printed on the packaging.\nConsult a healthcare professional before use if you are pregnant, breastfeeding, taking medication or have an existing medical condition.\nKeep out of reach of children.\nAyuntra Nutrition – Your Goals. Your Strength. Your Ayuntra.",
+      "regular_price": 2197,
+      "sale_price": null,
+      "stock_quantity": 50,
+      "featured": false,
+      "status": "publish",
+      "images": [
+        "__AYUNTRA_SEED_UPLOAD__/1797857354085-combo5.webp",
+        "__AYUNTRA_SEED_UPLOAD__/1797857354114-combo4.webp",
+        "__AYUNTRA_SEED_UPLOAD__/1797857354136-combo3.webp",
+        "__AYUNTRA_SEED_UPLOAD__/1797857354158-combo2.webp",
+        "__AYUNTRA_SEED_UPLOAD__/1797857354180-combo1.webp"
+      ],
+      "variants": [],
+      "addons": [],
+      "tax_rate_percent": 18,
+      "hsn_code": "21069099",
+      "ingredients": "",
+      "dosage": "",
+      "lab_report_url": "",
+      "supplement_facts": [],
+      "faqs": [
+        {
+          "id": "faq_1797861826317",
+          "question": "What is included in the Ayuntra Nutrition Wellness Kit Combo?",
+          "answer": "The Ayuntra Wellness Kit combines Weight Loss Effervescent Tablets and KSM-66 Ashwagandha Capsules in one convenient package to complement your daily wellness routine."
+        },
+        {
+          "id": "faq_1797861848364",
+          "question": "What are the benefits of the Ayuntra Wellness Kit?",
+          "answer": "The combo brings together ingredients commonly used in weight management and stress-support supplements. It is designed to complement a balanced diet, regular physical activity, and healthy lifestyle habits."
+        },
+        {
+          "id": "faq_1797861870081",
+          "question": "How do the Weight Loss Effervescent Tablets work?",
+          "answer": "The effervescent tablets contain ingredients such as Green Tea, Apple Cider Vinegar, Garcinia Cambogia, and L-Carnitine. They are intended to complement a weight management routine, but significant weight loss is not guaranteed."
+        },
+        {
+          "id": "faq_1797861889344",
+          "question": "What are the benefits of KSM-66 Ashwagandha Capsules?",
+          "answer": "KSM-66 Ashwagandha has been studied for its potential to support stress management and sleep quality. Individual results vary, and it should not replace professional treatment for stress-related or sleep disorders."
+        },
+        {
+          "id": "faq_1797861911130",
+          "question": "How should I take the products in this combo?",
+          "answer": "Follow the usage instructions on each product’s packaging. Dissolve the effervescent tablet in water as directed, and take the Ashwagandha capsules according to their recommended serving instructions. Do not exceed the recommended intake."
+        },
+        {
+          "id": "faq_1797861932248",
+          "question": "Can I take the Weight Loss Tablets and Ashwagandha Capsules together?",
+          "answer": "Each pack proUsing both products together may not be suitable for everyone. Consult a healthcare professional or pharmacist before combining them, particularly if you take medication or have an existing medical condition.vides a full 30-day clinical daily serving."
+        }
+      ],
+      "detail_sections": [],
+      "seo_title": "Ayuntra Nutrition Wellness Kit Combo – Weight Loss Effervescent Tablets & KSM-66 Ashwagandha Capsules | Ayuntra Nutrition",
+      "seo_description": "✓ Supports Healthy Weight Management.\n✓ Refreshing Green Apple Flavour.\n✓ Convenient Daily Wellness Combo."
+    },
+    {
+      "name": "Ayuntra Weight Loss Effervescent Tablets – 15 Tablets | Green Tea, Apple Cider Vinegar, Garcinia Cambogia & L-Carnitine for Weight Management & Metabolism Support (Green Apple Flavour)",
+      "slug": "ayuntra-weight-loss-effervescent-tablets-15-tablets-green-tea-apple-cider-vinegar-garcinia-cambogia-l-carnitine-for-weight-management-metabolism-support-green-apple-flavour-3rv",
+      "sku": "AYU-2299",
+      "short_description": "✓Refreshing green apple flavour.\n✓ Convenient effervescent tablets.\n✓ Easy to include in your daily wellness routine.",
+      "description": "Ayuntra Weight Loss Effervescent Tablets – Green Apple Flavour\nMake your daily wellness routine refreshing and convenient with Ayuntra Weight Loss Effervescent Tablets – Green Apple Flavour. Specially formulated with a blend of carefully selected ingredients, these effervescent tablets complement your weight-management journey when combined with a balanced diet, proper hydration, and regular physical activity.\n\nFeaturing L-Carnitine L-Tartrate, Garcinia Cambogia Extract, Apple Cider Vinegar (ACV), Vitamin C, Inulin, and Caffeine, this convenient formulation brings together ingredients associated with energy metabolism, digestive wellness, and everyday nutritional support.\n\nEnjoy a refreshing green apple-flavoured drink as part of a consistent and healthy lifestyle.\n\nKey Ingredients & Their Benefits\nL-Carnitine L-Tartrate: Plays a role in the body’s natural energy metabolism by helping transport fatty acids for energy production.\nGarcinia Cambogia Extract: A botanical ingredient commonly included in weight-management formulations.\nApple Cider Vinegar (ACV): A popular wellness ingredient that complements a balanced nutrition routine.\nVitamin C: Supports normal immune system function and helps protect cells from oxidative stress.\nInulin: A prebiotic dietary fibre that supports digestive and gut health by nourishing beneficial gut bacteria.\nCaffeine: Helps support alertness and provides a stimulating effect.\nWhy Choose Ayuntra?\nRefreshing Green Apple Flavour: Enjoy a delicious and refreshing drink as part of your daily routine.\nMetabolism Support: Features ingredients involved in normal energy metabolism.\nGut Health Support: Contains Inulin, a prebiotic fibre that supports digestive wellness.\nConvenient Effervescent Formula: Simply dissolve the tablet in lukewarm water for easy consumption.\nSelected Ingredient Blend: Combines six carefully selected ingredients in one convenient formulation.\nDaily Wellness Companion: Complements healthy eating habits, hydration, and an active lifestyle.\n15-Tablet Pack: Convenient supply for regular use as directed.\nHow to Use\nTake 1 effervescent tablet.\nDissolve it completely in a glass of normal lukewarm water.\nAllow the tablet to finish fizzing before consuming.\nDrink once daily or as directed on the product label.\nFor best results, follow the recommended daily intake and maintain a consistent wellness routine.\n\nImportant Information\nFor a more effective and sustainable weight-management routine, combine Ayuntra Weight Loss Effervescent Tablets with healthy lifestyle habits:\n\nSupport Your Metabolism: Maintain regular meal timings, stay physically active, and include nutritious foods in your daily diet.\nMaintain Gut Health: Include fibre-rich foods, fruits, vegetables, and other prebiotic-rich foods in your diet.\nFollow a Balanced Diet: Choose whole grains, lean protein, vegetables, fruits, and healthy fats. Avoid excessive processed foods and added sugars.\nStay Hydrated: Drink sufficient water throughout the day.\nMake Exercise a Habit: Include daily walking, exercise, or other physical activities in your routine.\nMaintain Consistency: Follow a healthy daily routine and focus on sustainable lifestyle improvements.\nDisclaimer: This product is intended to complement a balanced diet and healthy lifestyle. It is not a substitute for a varied diet, regular physical activity, or professional medical advice. Individual results may vary. Do not exceed the recommended daily intake. Individuals sensitive to caffeine, pregnant or breastfeeding individuals, and those with existing medical conditions should consult a healthcare professional before use.\n\nStorage: Store in a cool, dry place away from direct sunlight and moisture. Keep out of reach of children. Refer to the product packaging for complete ingredient details, warnings, and storage instructions.",
+      "regular_price": 599,
+      "sale_price": null,
+      "stock_quantity": 49,
+      "featured": false,
+      "status": "publish",
+      "images": [
+        "__AYUNTRA_SEED_UPLOAD__/1797857639066-Weight_Loss_1.webp",
+        "__AYUNTRA_SEED_UPLOAD__/1797857638901-Weight_Loss8.webp",
+        "__AYUNTRA_SEED_UPLOAD__/1797857638930-Weight_Loss7.webp",
+        "__AYUNTRA_SEED_UPLOAD__/1797857638956-Weight_Loss6.webp",
+        "__AYUNTRA_SEED_UPLOAD__/1797857638985-Weight_Loss5.webp",
+        "__AYUNTRA_SEED_UPLOAD__/1797857639012-Weight_Loss4.webp",
+        "__AYUNTRA_SEED_UPLOAD__/1797857639028-Weight_Loss3.webp",
+        "__AYUNTRA_SEED_UPLOAD__/1797857639047-Weight_Loss2.webp"
+      ],
+      "variants": [],
+      "addons": [],
+      "tax_rate_percent": 18,
+      "hsn_code": "21069099",
+      "ingredients": "",
+      "dosage": "",
+      "lab_report_url": "",
+      "supplement_facts": [],
+      "faqs": [
+        {
+          "id": "faq_1797861646663",
+          "question": "What are Ayuntra Weight Loss Effervescent Tablets?",
+          "answer": "Each pack pAyuntra Weight Loss Effervescent Tablets are a convenient supplement formulated with Green Tea, Apple Cider Vinegar, Garcinia Cambogia, and L-Carnitine. They are designed to complement a balanced diet and active lifestyle as part of a weight management routine.rovides a full 30-day clinical daily serving."
+        },
+        {
+          "id": "faq_1797861670961",
+          "question": "What are the benefits of Ayuntra Weight Loss Tablets?",
+          "answer": "The formula combines ingredients commonly used in weight management supplements to support an active lifestyle and general metabolic wellness. Results vary, and the supplement is not a substitute for a balanced diet and regular exercise."
+        },
+        {
+          "id": "faq_1797861692961",
+          "question": "How do I use Ayuntra Effervescent Tablets?",
+          "answer": "Dissolve one tablet in water according to the instructions printed on the product packaging. Allow it to dissolve completely before drinking. Follow the recommended serving size and do not exceed the suggested daily intake."
+        },
+        {
+          "id": "faq_1797861710695",
+          "question": "How many tablets are included in one pack?",
+          "answer": "One pack contains 15 Green Apple-flavoured effervescent tablets. Refer to the packaging for the recommended daily serving and duration of use."
+        },
+        {
+          "id": "faq_1797861732454",
+          "question": "What ingredients are present in Ayuntra Weight Loss Tablets?",
+          "answer": "The product is described as containing Green Tea, Apple Cider Vinegar, Garcinia Cambogia, and L-Carnitine. Please check the product label for the exact quantities and complete ingredient list."
+        },
+        {
+          "id": "faq_1797861760815",
+          "question": "Can these tablets help with weight management?",
+          "answer": "These tablets may complement a weight management routine, but there is limited evidence that this specific combination produces significant weight loss on its own. Sustainable weight management depends primarily on balanced nutrition, physical activity, sleep, and consistent habits."
+        }
+      ],
+      "detail_sections": [],
+      "seo_title": "Ayuntra Weight Loss Effervescent Tablets – 15 Tablets | Green Tea, Apple Cider Vinegar, Garcinia Cambogia & L-Carnitine for Weight Management & Metabolism Support (Green Apple Flavour) | Ayuntra Nutrition",
+      "seo_description": "✓Refreshing green apple flavour.\n✓ Convenient effervescent tablets.\n✓ Easy to include in your daily wellness routine."
+    },
+    {
+      "name": "Ayuntra Nutrition KSM-66 Ashwagandha Capsules with Vitamin D3, B6 & Magnesium – Stress Relief, Energy & Immunity Support (60 Capsules)",
+      "slug": "ayuntra-nutrition-ksm-66-ashwagandha-capsules-with-vitamin-d3-b6-magnesium-stress-relief-energy-immunity-support-60-capsules-5px",
+      "sku": "AYU-2457",
+      "short_description": "✓ Enriched with Vitamin D3, B6 and Magnesium.\n✓ Supports stress management.\n✓ Helps support energy and immunity.",
+      "description": "Ayuntra Nutrition KSM-66 Ashwagandha Capsules with Vitamin D3, B6 & Magnesium – 60 Capsules\nSupport your everyday wellness with Ayuntra Nutrition KSM-66 Ashwagandha Capsules, a carefully formulated combination of KSM-66 Ashwagandha Root Extract, Vitamin D3, Vitamin B6, and Magnesium. Designed to complement your daily wellness routine, this nutritional blend supports stress management, energy metabolism, muscle function, and normal immune system function.\n\nPowered by KSM-66 Ashwagandha, a well-known full-spectrum Ashwagandha root extract, and supported by essential vitamins and minerals, Ayuntra offers a convenient way to support your overall well-being.\n\nWhether you want to maintain a balanced lifestyle, manage everyday stress, or support your energy levels, Ayuntra KSM-66 Ashwagandha Capsules can be incorporated into a healthy daily routine.\n\nKey Ingredients & Their Benefits\nKSM-66 Ashwagandha Root Extract: A standardized Ashwagandha root extract traditionally used in wellness formulations and studied for its potential role in supporting the body’s response to everyday stress.\nVitamin D3: Helps maintain normal muscle function, supports calcium absorption, and contributes to the normal functioning of the immune system.\nVitamin B6: Contributes to normal energy-yielding metabolism, supports normal nervous system function, and helps reduce tiredness and fatigue.\nMagnesium: Contributes to normal muscle and nerve function, energy metabolism, and electrolyte balance.\nWhy Choose Ayuntra?\nKSM-66 Ashwagandha: Features a recognized Ashwagandha root extract in a convenient capsule format.\nStress Management Support: Complements a healthy lifestyle and may support the body’s response to everyday stress.\nEnergy & Vitality Support: Vitamin B6 and Magnesium contribute to normal energy metabolism.\nMuscle Function Support: Contains Vitamin D3 and Magnesium, which contribute to normal muscle function.\nImmune Health Support: Includes Vitamins D3 and B6, which contribute to normal immune system function.\nEveryday Wellness Formula: Combines Ashwagandha, essential vitamins, and minerals in one convenient supplement.\n60-Capsule Pack: A convenient supply for regular use as directed on the product label.\nHow to Use\nTake the recommended capsule serving as mentioned on the product packaging.\nSwallow the capsule with a glass of normal drinking water.\nPreferably consume it at a consistent time each day, following the product label instructions.\nMaintain regular usage as directed and combine it with a balanced diet and healthy lifestyle.\nDo not exceed the recommended daily serving.\n\nImportant Information\nFor better overall wellness, combine Ayuntra KSM-66 Ashwagandha Capsules with healthy daily habits:\n\nManage Everyday Stress: Practise meditation, deep breathing, yoga, or other relaxation activities.\nMaintain Healthy Sleep: Aim for a consistent sleep schedule and adequate rest every night.\nSupport Energy Levels: Include protein-rich foods, whole grains, fruits, and vegetables in your daily diet.\nMaintain Muscle Health: Include regular physical activity, strength exercises, and adequate recovery.\nSupport Immune Health: Follow a balanced diet containing essential vitamins, minerals, and antioxidants.\nStay Hydrated: Drink sufficient water throughout the day.\nBuild a Consistent Routine: Combine proper nutrition, regular exercise, and quality sleep for long-term wellness.\nDisclaimer: This product is intended to complement a balanced diet and healthy lifestyle. It is not intended to diagnose, treat, cure, or prevent any disease. Individual results may vary. Pregnant or breastfeeding individuals, people with thyroid or autoimmune conditions, and those taking medication should consult a qualified healthcare professional before use. Ashwagandha may not be suitable for everyone.\n\nStorage: Store in a cool, dry place away from direct sunlight and moisture. Keep out of reach of children. Refer to the product packaging for complete ingredient details, dosage instructions, warnings, and storage information.\n\nProduct Specifications\nBrand: Ayuntra Nutrition\nProduct Type: Ashwagandha Dietary Supplement\nKey Ingredients: KSM-66 Ashwagandha Root Extract, Vitamin D3, Vitamin B6 & Magnesium\nPack Size: 60 Capsules\nUsage: As directed on the product packaging",
+      "regular_price": 999,
+      "sale_price": null,
+      "stock_quantity": 50,
+      "featured": false,
+      "status": "publish",
+      "images": [
+        "__AYUNTRA_SEED_UPLOAD__/1797857838410-ksm1.webp",
+        "__AYUNTRA_SEED_UPLOAD__/1797857838222-ksm10.webp",
+        "__AYUNTRA_SEED_UPLOAD__/1797857838249-ksm9.webp",
+        "__AYUNTRA_SEED_UPLOAD__/1797857838269-ksm8.webp",
+        "__AYUNTRA_SEED_UPLOAD__/1797857838292-ksm7.webp",
+        "__AYUNTRA_SEED_UPLOAD__/1797857838312-ksm6.webp",
+        "__AYUNTRA_SEED_UPLOAD__/1797857838331-ksm5.webp",
+        "__AYUNTRA_SEED_UPLOAD__/1797857838352-ksm4.webp",
+        "__AYUNTRA_SEED_UPLOAD__/1797857838370-ksm3.webp",
+        "__AYUNTRA_SEED_UPLOAD__/1797857838390-ksm2.webp"
+      ],
+      "variants": [],
+      "addons": [],
+      "tax_rate_percent": 18,
+      "hsn_code": "21069099",
+      "ingredients": "",
+      "dosage": "",
+      "lab_report_url": "",
+      "supplement_facts": [],
+      "faqs": [
+        {
+          "id": "faq_1797861033861",
+          "question": "What are Ayuntra Nutrition KSM-66 Ashwagandha Capsules?",
+          "answer": "Ayuntra Nutrition KSM-66 Ashwagandha Capsules combine KSM-66 Ashwagandha with Vitamin D3, Vitamin B6, and Magnesium to support stress management, energy metabolism, and overall wellness."
+        },
+        {
+          "id": "faq_1797861076711",
+          "question": "What are the benefits of KSM-66 Ashwagandha capsules?",
+          "answer": "Ashwagandha may help support stress management, relaxation, and sleep quality. Individual results can vary depending on lifestyle, health, and consistency of use."
+        },
+        {
+          "id": "faq_1797861096213",
+          "question": "Can these capsules help with stress and anxiety?",
+          "answer": "Each pack proviAshwagandha has been studied for its potential role in managing perceived stress. However, this supplement is not a treatment for anxiety disorders or other mental health conditions.des a full 30-day clinical daily serving."
+        },
+        {
+          "id": "faq_1797861120810",
+          "question": "Can Ayuntra Ashwagandha capsules improve sleep quality?",
+          "answer": "Ashwagandha may help support relaxation and sleep quality in some adults. Results vary, and it should not replace appropriate treatment for persistent sleep problems."
+        },
+        {
+          "id": "faq_1797861138411",
+          "question": "Why does this supplement contain Vitamin D3, Vitamin B6, and Magnesium?",
+          "answer": "Vitamin D3 supports bone health and normal immune function, Vitamin B6 contributes to normal energy metabolism and nervous system function, and Magnesium supports normal muscle and nerve function."
+        },
+        {
+          "id": "faq_1797861164742",
+          "question": "How many capsules should I take daily?",
+          "answer": "Each pFollow the recommended serving instructions printed on the product packaging. Do not exceed the suggested daily dose unless advised by a qualified healthcare professional.ack provides a full 30-day clinical daily serving."
+        }
+      ],
+      "detail_sections": [],
+      "seo_title": "Ayuntra Nutrition KSM-66 Ashwagandha Capsules with Vitamin D3, B6 & Magnesium – Stress Relief, Energy & Immunity Support (60 Capsules) | Ayuntra Nutrition",
+      "seo_description": "✓ Enriched with Vitamin D3, B6 and Magnesium.\n✓ Supports stress management.\n✓ Helps support energy and immunity."
+    }
+  ],
+  "homepage_sections": [
+    {
+      "section_key": "hero_banner",
+      "title": "Hero Banner",
+      "sort_order": 1,
+      "status": "published",
+      "is_enabled": true,
+      "content": {
+        "badge": "NABL LAB CERTIFIED • CLINICAL AYURVEDA",
+        "heading": "Your Daily Reset For Weight loss and boost metabolism",
+        "description": "Ayuntra brings together thoughtfully crafted nutrition to complement your wellness journey. Inspired by Ayurveda and modern nutritional thinking, our products fit into your daily routine as you work towards your fitness goals.",
+        "cta_primary_label": "Shop Formulations",
+        "cta_primary_url": "/shop",
+        "cta_secondary_label": "Our Lab Standards",
+        "cta_secondary_url": "/about",
+        "image_url": "__AYUNTRA_SEED_UPLOAD__/1797857354158-combo2.webp",
+        "background_color": "#22775c",
+        "layout_variant": "split-editorial",
+        "icon": "Flame",
+        "media_type": "image",
+        "media_fit": "cover"
+      },
+      "responsive": {
+        "mobile": {
+          "paddingY": "48px",
+          "columns": 1,
+          "visible": true
+        },
+        "tablet": {
+          "paddingY": "64px",
+          "columns": 2,
+          "visible": true
+        },
+        "desktop": {
+          "paddingY": "88px",
+          "columns": 4,
+          "visible": true
+        }
+      }
+    },
+    {
+      "section_key": "featured_products",
+      "title": "Bestselling Formulations",
+      "sort_order": 3,
+      "status": "published",
+      "is_enabled": true,
+      "content": {
+        "badge": "CLINICAL BESTSELLERS",
+        "heading": "Most Trusted Rituals",
+        "description": "Standardized extracts with zero proprietary blends and publicly verifiable Certificates of Analysis.",
+        "cta_primary_label": "View Full Catalog",
+        "cta_primary_url": "/shop",
+        "background_color": "#FFFFFF",
+        "layout_variant": "grid-4"
+      },
+      "responsive": {
+        "mobile": {
+          "paddingY": "48px",
+          "columns": 1,
+          "visible": true
+        },
+        "tablet": {
+          "paddingY": "64px",
+          "columns": 2,
+          "visible": true
+        },
+        "desktop": {
+          "paddingY": "88px",
+          "columns": 4,
+          "visible": true
+        }
+      }
+    },
+    {
+      "section_key": "promo_banner",
+      "title": "AM-to-PM Recovery Stack Banner",
+      "sort_order": 4,
+      "status": "published",
+      "is_enabled": true,
+      "content": {
+        "badge": "SAVE 20% ON COMPLETE PROTOCOL",
+        "heading": "The 24-Hour Peak Recovery Stack",
+        "description": "Pair Himalayan Shilajit Gold, ElectraVeda Hydration, and KSM-66 Ashwagandha in one cohesive monthly ritual.",
+        "cta_primary_label": "Explore Bundle — ₹2,899",
+        "cta_primary_url": "/product/am-to-pm-peak-recovery-stack",
+        "image_url": "/images/prod-stack.svg",
+        "background_color": "#EFE7D8",
+        "layout_variant": "split-promo"
+      },
+      "responsive": {
+        "mobile": {
+          "paddingY": "48px",
+          "columns": 1,
+          "visible": true
+        },
+        "tablet": {
+          "paddingY": "64px",
+          "columns": 2,
+          "visible": true
+        },
+        "desktop": {
+          "paddingY": "88px",
+          "columns": 4,
+          "visible": true
+        }
+      }
+    },
+    {
+      "section_key": "clinical_story",
+      "title": "The Ayuntra Standard",
+      "sort_order": 5,
+      "status": "published",
+      "is_enabled": true,
+      "content": {
+        "badge": "BATCH TRANSPARENCY",
+        "heading": "5,000 Years of Wisdom, Verified by Mass Spectrometry",
+        "description": "We reject fillers, synthetic binders, and mystery blends. Every bottle carries a batch-level Certificate of Analysis.",
+        "background_color": "#11251E",
+        "layout_variant": "bento-metrics"
+      },
+      "responsive": {
+        "mobile": {
+          "paddingY": "48px",
+          "columns": 1,
+          "visible": true
+        },
+        "tablet": {
+          "paddingY": "64px",
+          "columns": 2,
+          "visible": true
+        },
+        "desktop": {
+          "paddingY": "88px",
+          "columns": 4,
+          "visible": true
+        }
+      }
+    },
+    {
+      "section_key": "testimonials",
+      "title": "Verified Community Voices",
+      "sort_order": 6,
+      "status": "published",
+      "is_enabled": true,
+      "content": {
+        "badge": "4.9 / 5 AVERAGE RATING",
+        "heading": "Real Outcomes. Zero Hype.",
+        "description": "Trusted by endurance runners, founders, and integrative nutritionists across 28 Indian states.",
+        "background_color": "#FBF9F5",
+        "layout_variant": "grid-3"
+      },
+      "responsive": {
+        "mobile": {
+          "paddingY": "48px",
+          "columns": 1,
+          "visible": true
+        },
+        "tablet": {
+          "paddingY": "64px",
+          "columns": 2,
+          "visible": true
+        },
+        "desktop": {
+          "paddingY": "88px",
+          "columns": 4,
+          "visible": true
+        }
+      }
+    },
+    {
+      "section_key": "faq_block",
+      "title": "Clinical & Delivery FAQs",
+      "sort_order": 7,
+      "status": "published",
+      "is_enabled": true,
+      "content": {
+        "badge": "TRANSPARENT ANSWERS",
+        "heading": "Questions Answered Clearly",
+        "description": "Everything about clinical dosing, NABL heavy-metal screening, COD eligibility, and express shipping.",
+        "background_color": "#FFFFFF",
+        "layout_variant": "accordion"
+      },
+      "responsive": {
+        "mobile": {
+          "paddingY": "48px",
+          "columns": 1,
+          "visible": true
+        },
+        "tablet": {
+          "paddingY": "64px",
+          "columns": 2,
+          "visible": true
+        },
+        "desktop": {
+          "paddingY": "88px",
+          "columns": 4,
+          "visible": true
+        }
+      }
+    },
+    {
+      "section_key": "newsletter",
+      "title": "Longevity Dispatch",
+      "sort_order": 8,
+      "status": "published",
+      "is_enabled": true,
+      "content": {
+        "badge": "WEEKLY CLINICAL BRIEF",
+        "heading": "Join 28,000+ Readers on Evidence-Based Ayurveda",
+        "description": "Receive dosing protocols, peer-reviewed research digests, and 10% off your first order.",
+        "cta_primary_label": "Subscribe Now",
+        "background_color": "#0F241D",
+        "layout_variant": "centered-card"
+      },
+      "responsive": {
+        "mobile": {
+          "paddingY": "48px",
+          "columns": 1,
+          "visible": true
+        },
+        "tablet": {
+          "paddingY": "64px",
+          "columns": 2,
+          "visible": true
+        },
+        "desktop": {
+          "paddingY": "88px",
+          "columns": 4,
+          "visible": true
+        }
+      }
+    },
+    {
+      "section_key": "featured_products",
+      "title": "Featured Products",
+      "sort_order": 10,
+      "status": "published",
+      "is_enabled": true,
+      "content": {
+        "badge": "NEW SECTION",
+        "heading": "Featured Products Headline",
+        "description": "Customize heading, description, colors, and CTA.",
+        "cta_primary_label": "Explore Now",
+        "cta_primary_url": "/shop",
+        "background_color": "#FBF9F5",
+        "layout_variant": "standard"
+      },
+      "responsive": {
+        "mobile": {
+          "paddingY": "48px",
+          "columns": 1,
+          "visible": true
+        },
+        "tablet": {
+          "paddingY": "64px",
+          "columns": 2,
+          "visible": true
+        },
+        "desktop": {
+          "paddingY": "88px",
+          "columns": 4,
+          "visible": true
+        }
+      }
+    }
+  ],
+  "cms_items": [
+    {
+      "item_type": "banner",
+      "slug": "banner-1",
+      "title": "Monsoon Immunity & Recovery Sale",
+      "subtitle": "Use code AYUNTRA10 for 10% off all single bottles + free shipping above ₹999",
+      "body": "/shop",
+      "media_url": "/images/prod-stack.svg",
+      "meta": {
+        "position": "shop_top",
+        "cta": "Shop Now"
+      },
+      "sort_order": 1,
+      "is_active": true
+    },
+    {
+      "item_type": "banner",
+      "slug": "banner-2",
+      "title": "Zero-Fillers Guarantee",
+      "subtitle": "Every formula is manufactured in FSSAI, ISO-22000 & GMP certified facilities",
+      "body": "/about",
+      "media_url": "/images/hero-clinical.svg",
+      "meta": {
+        "position": "about_banner",
+        "cta": "Read Lab Charter"
+      },
+      "sort_order": 2,
+      "is_active": true
+    },
+    {
+      "item_type": "faq",
+      "slug": "faq-1",
+      "title": "What is Ayuntra Nutrition?",
+      "subtitle": "",
+      "body": "Ayuntra Nutrition is a premium Indian nutraceutical brand that combines ancient Ayurvedic wisdom with modern nutritional science. We create clinically-backed supplements designed for weight management, stress relief, energy, and holistic wellness.",
+      "media_url": "",
+      "meta": {
+        "category": "Quality & Testing"
+      },
+      "sort_order": 1,
+      "is_active": true
+    },
+    {
+      "item_type": "faq",
+      "slug": "faq-2",
+      "title": "How should I take the Weight Loss Formula?",
+      "subtitle": "",
+      "body": "Drop one effervescent tablet in 200ml of water and let it dissolve completely. Drink it in the morning on an empty stomach or 30 minutes before a meal for optimal absorption. Take one tablet daily for best results, following the product label instructions.",
+      "media_url": "",
+      "meta": {
+        "category": "Shipping & COD"
+      },
+      "sort_order": 2,
+      "is_active": true
+    },
+    {
+      "item_type": "faq",
+      "slug": "faq-3",
+      "title": "What makes KSM-66 Ashwagandha special?",
+      "subtitle": "",
+      "body": "KSM-66 is a well-known ashwagandha root extract backed by clinical research. Our formula combines it with Vitamin D3, Vitamin B6, and Magnesium for comprehensive stress management and vitality support.",
+      "media_url": "",
+      "meta": {
+        "category": "Shipping & COD"
+      },
+      "sort_order": 3,
+      "is_active": true
+    },
+    {
+      "item_type": "faq",
+      "slug": "faq-4",
+      "title": "Are Ayuntra products safe?",
+      "subtitle": "",
+      "body": "Our products are developed with a focus on quality and safety. Please check the product packaging for applicable certifications, ingredients, and usage instructions. If you have an existing medical condition, take medication, or are pregnant or breastfeeding, consult a healthcare professional before use.",
+      "media_url": "",
+      "meta": {
+        "category": "Clinical Dosing"
+      },
+      "sort_order": 4,
+      "is_active": true
+    },
+    {
+      "item_type": "faq",
+      "slug": "faq-5",
+      "title": "What kind of results can I expect?",
+      "subtitle": "",
+      "body": "Individual results may vary depending on factors such as lifestyle, diet, and consistency of use. For weight management, combine a balanced diet and regular physical activity with the recommended product usage. Results and timelines are not guaranteed.",
+      "media_url": "",
+      "meta": {
+        "category": "Returns & Refunds"
+      },
+      "sort_order": 5,
+      "is_active": true
+    },
+    {
+      "item_type": "faq",
+      "slug": "do-you-offer-free-shipping-",
+      "title": "Do you offer free shipping?",
+      "subtitle": "",
+      "body": "We offer free shipping on eligible orders above ₹999 across India. Standard delivery typically takes 3–5 business days, depending on the delivery location. Please check our shipping policy for the applicable delivery terms and satisfaction or return policy.",
+      "media_url": "",
+      "meta": {},
+      "sort_order": 10,
+      "is_active": true
+    },
+    {
+      "item_type": "faq",
+      "slug": "can-i-take-both-products-together-",
+      "title": "Can I take both products together?",
+      "subtitle": "",
+      "body": "The Weight Loss Formula and KSM-66 Ashwagandha are two different supplements with different intended uses. Before taking them together, check the ingredient lists and recommended dosages and consult a healthcare professional to confirm whether combining them is appropriate for you.",
+      "media_url": "",
+      "meta": {},
+      "sort_order": 10,
+      "is_active": true
+    },
+    {
+      "item_type": "nav_item",
+      "slug": "nav-home",
+      "title": "Home",
+      "subtitle": "Back to homepage",
+      "body": "/",
+      "media_url": "",
+      "meta": {
+        "mega": false,
+        "show_in_desktop": true,
+        "show_in_mobile": true
+      },
+      "sort_order": 1,
+      "is_active": true
+    },
+    {
+      "item_type": "nav_item",
+      "slug": "nav-1",
+      "title": "Shop All",
+      "subtitle": "Browse full clinical catalog",
+      "body": "/shop",
+      "media_url": "",
+      "meta": {
+        "mega": true
+      },
+      "sort_order": 2,
+      "is_active": true
+    },
+    {
+      "item_type": "nav_item",
+      "slug": "nav-5",
+      "title": "About Us",
+      "subtitle": "About Ayuntra Nutrition & HK Pharmaceuticals",
+      "body": "/about",
+      "media_url": "",
+      "meta": {
+        "mega": false
+      },
+      "sort_order": 3,
+      "is_active": true
+    },
+    {
+      "item_type": "nav_item",
+      "slug": "nav-6",
+      "title": "Blog's",
+      "subtitle": "Wellness articles & guides",
+      "body": "/blog",
+      "media_url": "",
+      "meta": {
+        "mega": false
+      },
+      "sort_order": 4,
+      "is_active": true
+    },
+    {
+      "item_type": "page_content",
+      "slug": "about",
+      "title": "About Ayuntra Nutrition",
+      "subtitle": "Clinical Ayurveda Meets Modern Performance",
+      "body": "<h2>Our Charter</h2><p>Ayuntra Nutrition was founded in Bengaluru by biochemists and Ayurvedic Vaidyas frustrated by under-dosed, unverified supplements. Every Ayuntra formulation pairs standardized clinical extracts with transparent third-party NABL lab verification.</p><h3>Three Pillars of Purity</h3><ul><li><strong>100% Standardized Actives:</strong> We publish exact withanolide, fulvic acid, and curcuminoid percentages.</li><li><strong>Zero Proprietary Blends:</strong> Full label transparency down to the milligram.</li><li><strong>Batch-Level COAs:</strong> Heavy metal, aflatoxin, and microbial testing on every lot.</li></ul>",
+      "media_url": "",
+      "meta": {},
+      "sort_order": 1,
+      "is_active": true
+    },
+    {
+      "item_type": "page_content",
+      "slug": "privacy-policy",
+      "title": "Privacy Policy",
+      "subtitle": "Effective January 2026",
+      "body": "At Ayuntra Nutrition, we respect your privacy and are committed to protecting the personal information you share with us. This Privacy Policy explains how we collect, use, store, and protect your information when you visit or use our website, place an order, contact us, or interact with our services.\n\nBy using our website, you acknowledge that you have read and understood this Privacy Policy.\n\n1. Information We Collect\nDepending on how you interact with our website, we may collect the following information:\n\nPersonal Information\nWhen you place an order, create an account, contact us, or otherwise interact with our website, we may collect:\n\nFull name\nEmail address\nMobile/phone number\nBilling address\nShipping/delivery address\nCity, state, and postal code\nOrder and transaction details\nInformation you provide when contacting customer support\nPayment Information\nPayments may be processed through third-party payment gateways.\n\nWe may receive information such as payment status, transaction ID, payment method, and other information necessary to confirm your transaction.\n\nWe do not intentionally store complete debit-card, credit-card, CVV, UPI PIN, or banking credentials on our servers.\n\nPayment information may be handled directly by our authorized payment service providers according to their respective privacy policies and security practices.\n\nAutomatically Collected Information\nWhen you visit our website, certain technical information may be collected automatically, including:\n\nIP address\nBrowser type and version\nDevice type\nOperating system\nPages visited\nTime spent on pages\nReferring website\nGeneral website usage information\nCookies and similar technologies\nThis information helps us understand how visitors use our website and improve our services.\n\n2. How We Use Your Information\nWe may use the information we collect to:\n\nProcess and deliver your orders.\nConfirm payments and transactions.\nProvide customer support.\nRespond to questions, requests, or complaints.\nManage your account.\nSend order confirmations and delivery updates.\nImprove our products, website, and customer experience.\nPersonalize website content and user experience.\nDetect and prevent fraud, abuse, and unauthorized activity.\nMaintain website security.\nConduct analytics and business operations.\nSend promotional communications where permitted by law and with appropriate consent.\nComply with applicable legal and regulatory requirements.\n3. Cookies & Similar Technologies\nOur website may use cookies and similar technologies to improve functionality and understand website usage.\n\nCookies may be used to:\n\nKeep your shopping cart functional.\nRemember preferences.\nMaintain login sessions.\nUnderstand website traffic.\nMeasure advertising and marketing performance.\nImprove website performance and user experience.\nYou can manage or disable cookies through your browser settings. However, disabling certain cookies may affect some website functionality.\n\n4. Marketing Communications\nWith your consent, we may send you information about:\n\nNew products\nSpecial offers\nDiscounts\nPromotions\nBrand updates\nEducational or wellness-related content\nYou may unsubscribe from promotional emails or other marketing communications at any time by using the unsubscribe option provided or by contacting us.\n\nTransactional communications, such as order confirmations, payment notifications, shipping updates, and important service messages, may still be sent when necessary to fulfill your order or provide the requested service.\n\n5. Sharing of Information\nWe do not sell or rent your personal information to third parties.\n\nWe may share information with trusted service providers where reasonably necessary to operate our business, including:\n\nPayment gateway providers\nCourier and logistics partners\nWebsite hosting providers\nE-commerce and technology service providers\nAnalytics providers\nMarketing and advertising service providers\nCustomer support providers\nProfessional advisers\nGovernment authorities or law-enforcement agencies where legally required\nThese service providers may process information only as necessary to provide their services or fulfill applicable legal obligations.\n\n6. Payment & Delivery Partners\nWhen you purchase products from Ayuntra Nutrition, relevant information may be shared with payment processors and delivery partners to complete your transaction.\n\nFor example, shipping partners may receive your name, phone number, and delivery address so that your order can be delivered.\n\nThese third parties may have their own privacy policies governing how they process information.\n\n7. Data Security\nWe take reasonable technical and organizational measures to protect your personal information against unauthorized access, alteration, disclosure, misuse, or destruction.\n\nHowever, no method of transmitting information over the internet or storing information electronically can be guaranteed to be completely secure.\n\nTherefore, while we take reasonable steps to protect your information, we cannot guarantee absolute security.\n\n8. Data Retention\nWe retain personal information only for as long as reasonably necessary for the purposes described in this Privacy Policy, including:\n\nProcessing and maintaining order records.\nProviding customer support.\nMaintaining business and financial records.\nResolving disputes.\nPreventing fraud.\nComplying with applicable legal, tax, accounting, and regulatory requirements.\nWhen information is no longer required, we may securely delete, anonymize, or otherwise dispose of it where appropriate.\n\n9. Children’s Privacy\nOur website is not intended for individuals who are not legally permitted to use the website or purchase our products under applicable law.\n\nWe do not knowingly collect personal information from children in violation of applicable laws.\n\nIf you believe that a child has provided personal information to us without appropriate authorization, please contact us so that we can take appropriate steps.\n\n10. Third-Party Websites\nOur website may contain links to third-party websites, social-media platforms, payment providers, delivery services, or other external services.\n\nWe are not responsible for the privacy practices, content, security, or policies of third-party websites.\n\nWe recommend reviewing the privacy policy of any third-party website you visit.\n\n11. Analytics & Advertising\nWe may use analytics and advertising technologies to understand website traffic, measure campaigns, improve our services, and provide relevant advertising.\n\nThese technologies may collect information about your device, browsing activity, interactions with our website, and general usage patterns.\n\nWhere required, we will obtain appropriate consent before using technologies that require consent under applicable law.\n\n12. Your Privacy Rights\nSubject to applicable law, you may have rights regarding your personal information, including the right to:\n\nRequest access to certain personal information we hold about you.\nRequest correction of inaccurate or incomplete information.\nRequest deletion of personal information where legally permitted.\nWithdraw consent where processing is based on consent.\nOpt out of certain marketing communications.\nRaise a concern or complaint regarding our handling of your information.\nTo exercise applicable rights, please contact us using the details provided below.\n\nWe may need to verify your identity before processing certain requests.\n\n13. Withdrawal of Consent\nWhere we process your personal information based on your consent, you may withdraw that consent by contacting us.\n\nWithdrawal of consent will not affect the lawfulness of processing carried out before the withdrawal.\n\nCertain services may not be available if the information required to provide those services cannot be processed.\n\n14. Changes to This Privacy Policy\nWe may update this Privacy Policy from time to time to reflect changes in our services, technology, legal requirements, or business practices.\n\nThe updated version will be published on this page with a revised “Last Updated” date.\n\nWe encourage you to review this Privacy Policy periodically.\n\n15. Contact Us\nIf you have questions about this Privacy Policy, want to exercise an applicable privacy right, or have a concern regarding your personal information, please contact us:\n\nAyuntra Nutrition\nEmail: ayuntranutrition2025@gmail.com\nPhone: +91 93110 47121\nAddress: Office No. BH-817-818, 8th Floor,Puri Business Hub, Sector 81,Faridabad, Haryana – 121004, India\n\nWe will make reasonable efforts to respond to privacy-related requests within the timeframe required by applicable law.\n\nBy using the Ayuntra Nutrition website, you acknowledge that you have read this Privacy Policy and understand how your information may be collected and used as described above.",
+      "media_url": "",
+      "meta": {},
+      "sort_order": 2,
+      "is_active": true
+    },
+    {
+      "item_type": "page_content",
+      "slug": "terms",
+      "title": "Terms & Conditions",
+      "subtitle": "Governing Storefront Terms",
+      "body": "Welcome to Ayuntra Nutrition. These Terms & Conditions govern your access to and use of our website, products, and services. By accessing or using this website, you agree to be bound by these terms. Please read them carefully before placing an order.\n\n1. About Ayuntra Nutrition\nAyuntra Nutrition provides nutrition and wellness products through its online platform. Our products are intended to support general health and wellness and should be used according to the instructions provided on the product packaging.\n\nFor any questions regarding these Terms & Conditions, you may contact us at:\n\nEmail: ayuntranutrition2025@gmail.com\nPhone: +91 93110 47121\nAddress: Office No. BH-817-818, 8th Floor,Puri Business Hub, Sector 81,Faridabad, Haryana – 121004, India\n\n2. Eligibility\nBy using this website, you confirm that:\n\nYou are legally capable of entering into a binding agreement.\nThe information provided by you during registration or checkout is accurate and complete.\nYou will use this website only for lawful purposes.\nYou will not misuse, interfere with, or attempt to gain unauthorized access to any part of our website.\n3. Products & Product Information\nWe make reasonable efforts to ensure that product descriptions, images, ingredients, nutritional information, pricing, and other details displayed on our website are accurate.\n\nHowever:\n\nProduct colours, packaging, or appearance may vary slightly from images shown on the website.\nProduct availability may change without prior notice.\nWe reserve the right to correct errors or inaccuracies in product information.\nPackaging and product labels should always be checked before use.\nPlease follow the usage instructions, recommended serving size, storage instructions, warnings, and precautions mentioned on the product packaging.\n\n4. Health & Medical Disclaimer\nAyuntra Nutrition products are intended for general nutritional and wellness purposes and are not intended to diagnose, treat, cure, or prevent any disease or medical condition, unless specifically stated and legally permitted.\n\nBefore using any nutrition or wellness product, consult a qualified healthcare professional if you:\n\nAre pregnant or breastfeeding.\nHave an existing medical condition.\nAre taking prescription or other medications.\nHave known allergies or sensitivities.\nAre considering the product for a child or an elderly person.\nIndividual results may vary. Ayuntra Nutrition does not guarantee any specific health, fitness, weight-management, or nutritional outcome from the use of its products.\n\n5. Orders & Acceptance\nWhen you place an order through our website, you are making an offer to purchase the selected products.\n\nAn order is considered accepted only after we confirm the order and/or dispatch the products.\n\nWe reserve the right to cancel or refuse an order in circumstances including, but not limited to:\n\nProduct unavailability.\nPricing or listing errors.\nIncorrect customer information.\nSuspected fraudulent or unauthorized transactions.\nDelivery restrictions.\nUnforeseen operational circumstances.\nIf an order is cancelled after payment has been received, the eligible amount will be refunded to the original payment method, subject to our refund policy.\n\n6. Pricing & Payment\nAll prices displayed on the website are in Indian Rupees (INR) unless otherwise specified.\n\nApplicable taxes, shipping charges, discounts, or other fees will be displayed during checkout where applicable.\n\nWe may change product prices at any time without prior notice. However, price changes will not affect an order that has already been confirmed, except where required due to an obvious pricing or technical error.\n\nPayments may be processed through third-party payment providers. Ayuntra Nutrition does not store complete payment-card information on its servers unless expressly stated otherwise.\n\n7. Shipping & Delivery\nWe aim to process and dispatch orders within the estimated timeframe displayed on the website.\n\nDelivery timelines may vary depending on:\n\nDelivery location.\nCourier availability.\nWeather conditions.\nPublic holidays.\nOperational disruptions.\nOther circumstances beyond our reasonable control.\nOnce an order has been handed over to the shipping partner, delivery may be subject to the courier company’s policies and timelines.\n\nCustomers are responsible for providing an accurate and complete delivery address and contact information.\n\n8. Returns, Refunds & Replacements\nReturns, refunds, cancellations, and replacements are subject to our Shipping & Returns / Refund Policy.\n\nFor hygiene, safety, and product-integrity reasons, certain nutrition products may not be eligible for return once opened or used.\n\nIf you receive a damaged, defective, incorrect, or tampered product, please contact our customer support team within the timeframe specified in our return policy and provide the required photographs, videos, order details, or other supporting information.\n\n9. Order Cancellation\nCustomers may request cancellation of an order before it has been dispatched.\n\nOnce an order has been dispatched, cancellation may no longer be possible and the customer may need to follow the applicable return or refund procedure.\n\nAyuntra Nutrition reserves the right to cancel an order where necessary due to product availability, payment issues, suspected fraud, technical errors, or other legitimate reasons.\n\n10. User Account\nIf you create an account on our website, you are responsible for:\n\nMaintaining the confidentiality of your login credentials.\nProviding accurate information.\nUpdating your information when necessary.\nAll activities conducted through your account.\nYou should immediately notify us if you believe your account has been accessed without authorization.\n\n11. Website Use\nYou agree not to:\n\nUse the website for unlawful purposes.\nAttempt to gain unauthorized access to our systems.\nIntroduce viruses, malware, or other harmful code.\nCopy, reproduce, modify, or distribute website content without authorization.\nUse automated systems to scrape or collect website information without permission.\nInterfere with the security or operation of the website.\nSubmit false, misleading, abusive, or fraudulent information.\nWe reserve the right to restrict or terminate access to the website where these terms are violated.\n\n12. Intellectual Property\nAll content available on this website, including but not limited to:\n\nLogos and brand names\nProduct images\nText and descriptions\nGraphics\nWebsite design\nVideos\nIllustrations\nIcons\nMarketing materials\nis owned by or licensed to Ayuntra Nutrition and is protected under applicable intellectual-property laws.\n\nYou may not reproduce, modify, distribute, publish, sell, or commercially exploit our content without prior written permission.\n\n13. User Reviews & Content\nIf you submit a review, testimonial, photograph, comment, or other content to Ayuntra Nutrition, you agree that:\n\nThe content is truthful and does not intentionally mislead others.\nYou have the necessary rights to submit the content.\nThe content does not violate any applicable law or third-party rights.\nThe content does not contain abusive, defamatory, obscene, or fraudulent material.\nBy submitting content, you grant Ayuntra Nutrition permission to use, reproduce, display, and publish that content for legitimate business and marketing purposes, subject to applicable law.\n\n14. Third-Party Services & Links\nOur website may contain links to or integrations with third-party services, including payment gateways, delivery partners, analytics providers, social-media platforms, and other services.\n\nAyuntra Nutrition is not responsible for the content, availability, security, or practices of third-party websites or services.\n\nYour use of third-party services may be subject to their respective terms and privacy policies.\n\n15. Promotions & Discounts\nPromotional offers, discount codes, coupons, and special campaigns may be subject to additional conditions.\n\nWe reserve the right to:\n\nModify or withdraw promotional offers.\nSet eligibility requirements.\nLimit the number of times a promotional code can be used.\nCancel transactions involving misuse or fraudulent promotional activity.\nUnless otherwise stated, promotional offers cannot be combined with other offers.\n\n16. Disclaimer of Warranties\nWe make reasonable efforts to keep our website accurate, secure, and available. However, the website and its content are provided subject to availability.\n\nWe do not guarantee that:\n\nThe website will always be uninterrupted or error-free.\nAll information will always be completely accurate or current.\nThe website will be free from viruses or other harmful components.\nNothing in these Terms & Conditions excludes any consumer rights or legal protections that cannot lawfully be excluded.\n\n17. Limitation of Liability\nTo the maximum extent permitted by applicable law, Ayuntra Nutrition shall not be responsible for indirect, incidental, special, or consequential losses arising from the use of the website or products.\n\nNothing in these Terms & Conditions is intended to exclude or limit liability where such exclusion or limitation is prohibited by applicable law.\n\n18. Indemnification\nYou agree to indemnify and hold harmless Ayuntra Nutrition, its owners, employees, representatives, and service providers from claims, losses, damages, liabilities, or expenses arising from:\n\nYour violation of these Terms & Conditions.\nYour misuse of the website.\nYour violation of applicable laws.\nYour infringement of third-party rights.\nThis clause applies to the extent permitted by applicable law.\n\n19. Privacy\nYour use of our website is also governed by our Privacy Policy.\n\nWe may collect and process information necessary to process orders, provide services, communicate with customers, improve our website, and comply with applicable legal requirements.\n\nPlease review our Privacy Policy for more information about how your information is handled.\n\n20. Changes to These Terms\nAyuntra Nutrition may update or modify these Terms & Conditions from time to time.\n\nAny changes will become effective when the updated terms are published on this website, unless otherwise stated.\n\nWe encourage customers to review this page periodically.\n\n21. Governing Law & Jurisdiction\nThese Terms & Conditions shall be governed by and interpreted in accordance with the laws of India.\n\nSubject to applicable laws, any disputes arising out of or in connection with these Terms & Conditions shall be subject to the exclusive jurisdiction of the competent courts located in Faridabad, Haryana, India.\n\n22. Contact Us\nIf you have any questions, concerns, or requests regarding these Terms & Conditions, please contact us:\n\nAyuntra Nutrition\nEmail: ayuntranutrition2025@gmail.com\nPhone: +91 93110 47121\nAddress: Office No. BH-817-818, 8th Floor,Puri Business Hub, Sector 81,Faridabad, Haryana – 121004, India",
+      "media_url": "",
+      "meta": {},
+      "sort_order": 3,
+      "is_active": true
+    },
+    {
+      "item_type": "page_content",
+      "slug": "shipping-policy",
+      "title": "Shipping Policy",
+      "subtitle": "Pan-India Express Dispatch",
+      "body": "At Ayuntra Nutrition, we aim to ensure that your order reaches you safely and on time.\n\n1. Order Processing\nOrders are generally processed within 1–2 business days after confirmation of payment.\n\nOrders placed on Sundays or public holidays may be processed on the next working day.\n\nYou will receive order confirmation and shipping updates on your registered contact details.\n\n2. Delivery Time\nDelivery within India generally takes 3–7 business days after dispatch.\n\nDelivery timelines may vary depending on the delivery location, courier service, weather conditions, public holidays, or other unforeseen circumstances.\n\nRemote and certain non-serviceable areas may require additional delivery time.\n\n3. Shipping Charges\nShipping charges, if applicable, will be displayed at checkout before you complete your purchase.\n\nAny applicable free-shipping offers will be subject to the terms mentioned at the time of purchase.\n\n4. Tracking\nOnce your order is dispatched, you may receive a tracking link or tracking details through SMS, WhatsApp, or email, wherever applicable.\n\n5. Delayed or Failed Delivery\nIf delivery is delayed or an attempt is unsuccessful, the courier partner may make additional delivery attempts.\n\nCustomers are requested to provide accurate delivery details and remain available to receive the order.\n\n6. Damaged or Incorrect Package\nIf you receive a package that appears damaged, tampered with, or contains an incorrect product, please contact our customer support within 48 hours of delivery.\n\nPlease provide your order details along with photographs/videos of the package and product for verification.\n\n7. Contact Us\nFor any shipping or delivery-related queries, please contact Ayuntra Nutrition through the contact details provided on our website.",
+      "media_url": "",
+      "meta": {},
+      "sort_order": 4,
+      "is_active": true
+    },
+    {
+      "item_type": "page_content",
+      "slug": "refund-policy",
+      "title": "Refund Policy",
+      "subtitle": "14-Day Sealed Guarantee",
+      "body": "At Ayuntra Nutrition, we are committed to providing our customers with quality nutrition products. Please read the following Return, Refund and Cancellation Policy carefully before placing your order.\n\nBy placing an order on our website, you acknowledge that you have read and understood this policy.\n\n1. Return Policy\nReturns and replacements may be requested if a product is received broken, damaged, defective, or materially damaged during transit.\n\nIf you receive a damaged or defective product, please contact Ayuntra Nutrition as soon as possible after delivery.\n\nTo request a return or replacement, customers may be required to provide:\n\nOrder number\nPhotographs or videos of the damaged product\nPhotographs of the packaging received\nDetails describing the issue\nAyuntra Nutrition may review the submitted information before approving a return, replacement, or refund.\n\nNon-Returnable Products\n\nProducts delivered in good and usable condition are generally non-returnable and non-refundable for change-of-mind or personal-preference reasons, subject to applicable consumer protection laws.\n\nReturns will generally not be accepted for reasons including:\n\nChange of mind\nIncorrect product selection by the customer\nPersonal preference\nProduct no longer required\nFailure to follow product storage instructions\nNothing in this policy limits any consumer rights or remedies available under applicable law.\n\n2. Refund Policy\nRefunds may be considered where a product is received broken, damaged, defective, or otherwise eligible for a refund under applicable consumer protection laws.\n\nAll requests will be reviewed and verified by Ayuntra Nutrition.\n\nOnce a refund request is approved:\n\nFor prepaid orders, the refund will generally be initiated to the original payment method.\nFor Cash on Delivery (COD) orders, customers may be requested to provide valid bank account or UPI details for processing the refund.\nThe time taken for the refund to reflect in the customer’s account may vary depending on the relevant bank, payment provider, or payment gateway.\n\n3. Cancellation Policy\nCustomers may request cancellation of an order before it has been processed or dispatched.\n\nCancellation requests will be reviewed by Ayuntra Nutrition, and eligible cancellations will be processed accordingly.\n\nOnce an order has been dispatched, cancellation may not be possible. In such cases, customers may contact our support team for assistance, subject to applicable consumer protection laws.\n\nAny applicable refund for an approved cancellation will be processed through the original payment method for prepaid orders or an appropriate refund method for COD orders.\n\n4. Damaged Product on Delivery\nIf your order arrives damaged, broken, or defective, please contact Ayuntra Nutrition with your order details and supporting photographs or videos.\n\nOur team will review the issue and, where the claim is approved, provide an appropriate resolution, which may include:\n\nReplacement of the damaged product; or\nRefund of the eligible amount.\nThe final resolution will depend on the nature and verification of the issue and applicable consumer protection laws.\n\n5. Payment Method\nAyuntra Nutrition accepts both online prepaid payments and Cash on Delivery (COD).\n\nCash on Delivery is available across eligible PIN codes.\n\nFor prepaid orders, customers must complete payment at the time of placing the order through the available online payment methods.\n\nFor COD orders, customers are required to pay the order amount at the time of delivery.\n\n6. Refund Processing\nOnce a refund is approved, it will be initiated within a reasonable period, subject to applicable laws and payment processing requirements.\n\nThe actual time taken for the amount to appear in the customer’s account may depend on the relevant bank, card issuer, UPI provider, or payment gateway.\n\nAyuntra Nutrition will not be responsible for processing delays caused by banks or payment service providers after the refund has been successfully initiated.\n\n7. How to Contact Us\nFor return, refund, cancellation, or order-related queries, please contact us:\n\nAyuntra Nutrition\n\nEmail: ayuntranutrition2025@gmail.com\n\nPhone: +91 93110 47121\n\nAddress: Office No. BH-817-818, 8th Floor, Puri Business Hub, Sector 81, Faridabad, Haryana – 121004, India.\n\nPlease mention your order number when contacting us regarding an order.\n\n8. Policy Updates\nAyuntra Nutrition reserves the right to update or modify this Return, Refund & Cancellation Policy when required, subject to applicable laws. Any changes will be published on this page.",
+      "media_url": "",
+      "meta": {},
+      "sort_order": 5,
+      "is_active": true
+    },
+    {
+      "item_type": "testimonial",
+      "slug": "test-1",
+      "title": "Arjun Mehta",
+      "subtitle": "Sub-3hr Marathoner, Mumbai",
+      "body": "ElectraVeda and Shilajit Gold completely eliminated my late-race cramping during Mumbai humidity. Knowing every batch is heavy-metal tested gives me total peace of mind.",
+      "media_url": "",
+      "meta": {
+        "rating": 5,
+        "product": "Himalayan Shilajit Gold",
+        "verified": true
+      },
+      "sort_order": 1,
+      "is_active": true
+    },
+    {
+      "item_type": "testimonial",
+      "slug": "test-2",
+      "title": "Dr. Sneha Patwardhan",
+      "subtitle": "Sports Nutritionist, Pune",
+      "body": "Finally an Indian brand using full-disclosure standardized extracts like KSM-66 instead of hiding behind proprietary blends. My clients love the fermented plant protein.",
+      "media_url": "",
+      "meta": {
+        "rating": 5,
+        "product": "KSM-66 Ashwagandha Gold",
+        "verified": true
+      },
+      "sort_order": 2,
+      "is_active": true
+    },
+    {
+      "item_type": "testimonial",
+      "slug": "test-3",
+      "title": "Raghavendra Bhat",
+      "subtitle": "Tech Founder, Bengaluru",
+      "body": "My Garmin sleep score jumped from 68 to 86 within three weeks of adding Magnesium Glycinate + Ashwagandha to my evening wind-down.",
+      "media_url": "",
+      "meta": {
+        "rating": 5,
+        "product": "Magnesium Glycinate Calm",
+        "verified": true
+      },
+      "sort_order": 3,
+      "is_active": true
+    }
+  ],
+  "blog_posts": [
+    {
+      "slug": "why-ksm66-root-only-ashwagandha-matters",
+      "title": "Why Root-Only KSM-66 Ashwagandha Outperforms Generic Leaf Blends",
+      "category": "Clinical Science",
+      "excerpt": "Most cheap Ashwagandha capsules dilute potency with leaf material. Here is what human clinical trials actually measured.",
+      "content": "<p>Traditional Ayurvedic texts specify Withania somnifera root—never the leaves—for daily Rasayana use. KSM-66 uses a green-chemistry aqueous extraction strictly on roots, preserving the natural ratio of withanolides.</p><p>In randomized double-blind trials at 600mg/day, subjects demonstrated measurable reductions in serum cortisol and improvements in VO2 max and sleep latency.</p>",
+      "image_url": "/images/prod-ashwagandha.svg",
+      "author_name": "Dr. Meera Kulkarni, BAMS, MSc",
+      "read_time": "6 min read",
+      "status": "publish",
+      "published_at": "2026-12-11T17:36:09.590Z"
+    },
+    {
+      "slug": "himalayan-shilajit-heavy-metal-testing-guide",
+      "title": "How to Read a Shilajit Lab Report: Fulvic Acid vs Heavy Metals",
+      "category": "Purity & Lab Standards",
+      "excerpt": "Raw rock exudate can harbor lead and arsenic if improperly purified. Learn the 4 markers every COA must verify.",
+      "content": "<p>Authentic Shilajit harvested above 16,000 feet is rich in dibenzo-alpha-pyrones and fulvic acid, but unrefined resin poses contamination risks. At Ayuntra, every lot undergoes Triphala shodhana purification followed by ICP-MS screening below 0.5 ppm heavy metal thresholds.</p>",
+      "image_url": "/images/prod-shilajit.svg",
+      "author_name": "Dr. Rohan Verma, PhD Biochemistry",
+      "read_time": "5 min read",
+      "status": "publish",
+      "published_at": "2026-12-11T17:36:09.590Z"
+    },
+    {
+      "slug": "hydration-science-for-indian-summers",
+      "title": "Beyond Plain Water: Sodium-Potassium Ratios for Humid Training",
+      "category": "Endurance & Macros",
+      "excerpt": "Drinking plain water after heavy sweating dilutes serum sodium. Optimize electrolyte retention cleanly without sugar.",
+      "content": "<p>Sweat losses in 35°C+ Indian conditions can exceed 1,000mg of sodium per liter. Pairing 500mg sodium with bioavailable potassium and magnesium bisglycinate restores cellular hydration without glucose spikes.</p>",
+      "image_url": "/images/prod-hydration.svg",
+      "author_name": "Coach Siddharth Rao",
+      "read_time": "4 min read",
+      "status": "publish",
+      "published_at": "2026-12-11T17:36:09.590Z"
+    }
+  ],
+  "coupons": [
+    {
+      "code": "AYUNTRA10",
+      "discount_type": "percent",
+      "amount": 10,
+      "minimum_amount": 499,
+      "max_uses": 1000,
+      "expires_at": null,
+      "is_active": true
+    },
+    {
+      "code": "FLAT200",
+      "discount_type": "fixed",
+      "amount": 200,
+      "minimum_amount": 1499,
+      "max_uses": 500,
+      "expires_at": null,
+      "is_active": true
+    },
+    {
+      "code": "WELLNESS15",
+      "discount_type": "percent",
+      "amount": 15,
+      "minimum_amount": 2499,
+      "max_uses": 300,
+      "expires_at": null,
+      "is_active": true
+    }
+  ],
+  "shipping_rules": [
+    {
+      "name": "Pan-India Express Delivery",
+      "country_code": "IN",
+      "state_codes": "*",
+      "min_order_amount": 0,
+      "max_order_amount": null,
+      "flat_rate": 79,
+      "free_shipping_threshold": 999,
+      "cod_available": true,
+      "cod_fee": 49,
+      "estimated_days": "2-4 business days",
+      "is_active": true
+    }
+  ]
+}

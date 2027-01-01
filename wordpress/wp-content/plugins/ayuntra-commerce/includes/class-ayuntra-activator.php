@@ -17,6 +17,7 @@ final class Ayuntra_Activator
         self::create_tables();
         Ayuntra_Roles::register_roles();
         self::seed_defaults();
+        Ayuntra_Importer::import_bundled_seed(false);
         flush_rewrite_rules();
     }
 
@@ -165,6 +166,17 @@ final class Ayuntra_Activator
             PRIMARY KEY (id),
             UNIQUE KEY uniq_alert (product_id, variant_id, email)
         ) {$charset};
+
+        CREATE TABLE {$p}roles (
+            slug VARCHAR(64) NOT NULL,
+            name VARCHAR(191) NOT NULL,
+            description TEXT NULL,
+            capabilities_json LONGTEXT NOT NULL,
+            is_system TINYINT(1) NOT NULL DEFAULT 0,
+            created_at DATETIME NOT NULL,
+            updated_at DATETIME NOT NULL,
+            PRIMARY KEY (slug)
+        ) {$charset};
         ";
 
         dbDelta($sql);
@@ -251,25 +263,28 @@ final class Ayuntra_Activator
                     ]
                 ],
                 [
-                    'category_grid',
-                    'Shop by Health Goal',
-                    2,
-                    [
-                        'heading' => 'Targeted Daily Protocols',
-                        'description' => 'Choose clinical-grade botanicals and clean macros tailored to your biology.',
-                        'background_color' => '#F7F4EE',
-                        'layout_variant' => 'grid-6',
-                    ]
-                ],
-                [
                     'featured_products',
                     'Bestselling Formulations',
-                    3,
+                    2,
                     [
                         'heading' => 'Most Trusted Rituals',
                         'description' => 'Standardized extracts with zero proprietary blends and transparent COAs.',
                         'background_color' => '#FFFFFF',
                         'layout_variant' => 'grid-4',
+                    ]
+                ],
+                [
+                    'promo_banner',
+                    'AM-to-PM Recovery Stack Banner',
+                    3,
+                    [
+                        'badge' => 'COMPLETE AM-TO-PM RITUAL',
+                        'heading' => 'The 24-Hour Wellness Stack',
+                        'description' => 'Synergize Morning Metabolism Fizz with Evening KSM-66 Ashwagandha recovery in one interactive 3D daily protocol.',
+                        'cta_primary_label' => 'Explore Combo',
+                        'cta_primary_url' => '/shop',
+                        'background_color' => '#EFE7D8',
+                        'layout_variant' => 'split-promo',
                     ]
                 ],
                 [

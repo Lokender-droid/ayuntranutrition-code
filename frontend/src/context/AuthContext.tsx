@@ -19,8 +19,10 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const qc = useQueryClient();
   const { pushToast } = useToast();
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState<boolean>(Boolean(getAuthToken()));
+  const bootstrapUser = (window.__AYUNTRA_BOOTSTRAP__ as { user?: User | null } | undefined)?.user || null;
+  const isWordPressHost = Boolean(window.__AYUNTRA_BOOTSTRAP__?.restUrl);
+  const [user, setUser] = useState<User | null>(bootstrapUser);
+  const [loading, setLoading] = useState<boolean>(!bootstrapUser && Boolean(getAuthToken() || isWordPressHost));
 
   const clearPrivateCaches = useCallback(() => {
     qc.removeQueries({ queryKey: ['account-orders'] });
@@ -31,7 +33,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [qc]);
 
   const refreshUser = useCallback(async () => {
-    if (!getAuthToken()) {
+    if (!getAuthToken() && !isWordPressHost) {
       setUser(null);
       setLoading(false);
       return;
@@ -46,7 +48,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setLoading(false);
     }
-  }, [clearPrivateCaches]);
+  }, [clearPrivateCaches, isWordPressHost]);
 
   useEffect(() => {
     refreshUser();
@@ -66,12 +68,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = useCallback(
     async (email: string, password: string): Promise<User> => {
-      const { data } = await apiRequest<{ token: string; user: User }>('/auth/login', {
+      const { data } = await apiRequest<{ token?: string; nonce?: string; user: User }>('/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email, password }),
       });
       clearPrivateCaches();
-      setAuthToken(data.token);
+      if (data.token) setAuthToken(data.token);
+      if (data.nonce && window.__AYUNTRA_BOOTSTRAP__) {
+        window.__AYUNTRA_BOOTSTRAP__.nonce = data.nonce;
+      }
       setUser(data.user);
       window.dispatchEvent(new CustomEvent('ayuntra-auth-changed'));
       return data.user;
@@ -81,15 +86,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const register = useCallback(
     async (name: string, email: string, phone: string, password: string): Promise<User> => {
-      const { data } = await apiRequest<{ token: string; user: User }>('/auth/register', {
+      const { data } = await apiRequest<{ token?: string; nonce?: string; user?: User } & Partial<User>>('/auth/register', {
         method: 'POST',
         body: JSON.stringify({ name, email, phone, password }),
       });
       clearPrivateCaches();
-      setAuthToken(data.token);
-      setUser(data.user);
+      if (data.token) setAuthToken(data.token);
+      if (data.nonce && window.__AYUNTRA_BOOTSTRAP__) {
+        window.__AYUNTRA_BOOTSTRAP__.nonce = data.nonce;
+      }
+      const resolvedUser = (data.user || data) as User;
+      setUser(resolvedUser);
       window.dispatchEvent(new CustomEvent('ayuntra-auth-changed'));
-      return data.user;
+      return resolvedUser;
     },
     [clearPrivateCaches],
   );

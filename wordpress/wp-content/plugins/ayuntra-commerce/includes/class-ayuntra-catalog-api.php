@@ -319,55 +319,21 @@ final class Ayuntra_Catalog_API extends Ayuntra_REST_Controller {
         return $out;
     }
 
-    public function list_categories(WP_REST_Request $request): WP_REST_Response {
-        $terms = get_terms([
-            'taxonomy'   => 'product_cat',
-            'hide_empty' => false,
-            'orderby'    => 'menu_order',
-        ]);
-
-        if (is_wp_error($terms)) {
-            return $this->fail('category_query_failed', $terms->get_error_message(), 500);
-        }
-
-        $items = [];
-        foreach ($terms as $term) {
-            if ($term->slug === 'uncategorized') {
-                continue;
-            }
-            $thumb_id = (int) get_term_meta($term->term_id, 'thumbnail_id', true);
-            $custom_img = (string) get_term_meta($term->term_id, '_ayuntra_cat_image_url', true);
-            $show_meta = get_term_meta($term->term_id, '_ayuntra_show_in_menu', true);
-            $items[] = [
-                'id'           => (int) $term->term_id,
-                'name'         => $term->name,
-                'slug'         => $term->slug,
-                'description'  => $term->description,
-                'count'        => (int) $term->count,
-                'image_url'    => $custom_img !== '' ? $custom_img : ($thumb_id ? (string) wp_get_attachment_image_url($thumb_id, 'large') : ''),
-                'icon'         => (string) (get_term_meta($term->term_id, '_ayuntra_cat_icon', true) ?: 'Leaf'),
-                'show_in_menu' => $show_meta === '' ? true : ($show_meta === '1'),
-                'sort_order'   => (int) (get_term_meta($term->term_id, 'order', true) ?: 0),
-            ];
-        }
-        usort($items, fn(array $a, array $b) => $a['sort_order'] <=> $b['sort_order']);
-
-        return $this->ok($items);
-    }
-
     public function admin_list_products(WP_REST_Request $request): WP_REST_Response {
         if (!function_exists('wc_get_products')) {
             return $this->fail('woocommerce_missing', 'WooCommerce is not active.', 503);
         }
         $pg = $this->get_pagination_params($request);
+        $include_deleted = $request->get_param('include_deleted') === 'true' || $request->get_param('include_deleted') === '1';
         $status = sanitize_key((string) ($request->get_param('status') ?? 'any'));
         $allowed_statuses = ['publish', 'draft', 'trash', 'any'];
         if (!in_array($status, $allowed_statuses, true)) {
             $status = 'any';
         }
+        $query_statuses = $include_deleted ? ['trash'] : ($status === 'any' ? ['publish', 'draft'] : [$status]);
 
         $results = wc_get_products([
-            'status'   => $status === 'any' ? ['publish', 'draft'] : [$status],
+            'status'   => $query_statuses,
             'limit'    => $pg['per_page'],
             'page'     => $pg['page'],
             's'        => $pg['search'],
@@ -457,79 +423,6 @@ final class Ayuntra_Catalog_API extends Ayuntra_REST_Controller {
         }
         Ayuntra_Security::log_activity('soft_delete', 'product', implode(',', $deleted), 'Bulk soft-deleted ' . count($deleted) . ' products');
         return $this->ok(['deleted_ids' => $deleted]);
-    }
-
-    public function admin_create_category(WP_REST_Request $request): WP_REST_Response {
-        $body = (array) $request->get_json_params();
-        $name = sanitize_text_field((string) ($body['name'] ?? ''));
-        if ($name === '') {
-            return $this->fail('validation_error', 'Category name is required.', 422);
-        }
-        $res = wp_insert_term($name, 'product_cat', [
-            'slug'        => sanitize_title((string) ($body['slug'] ?? $name)),
-            'description' => sanitize_textarea_field((string) ($body['description'] ?? '')),
-        ]);
-        if (is_wp_error($res)) {
-            return $this->fail('category_create_failed', $res->get_error_message(), 400);
-        }
-        $this->save_category_meta((int) $res['term_id'], $body);
-        Ayuntra_Security::log_activity('create', 'category', (string) $res['term_id'], "Created category {$name}");
-        return $this->ok(['id' => (int) $res['term_id'], 'name' => $name], [], 201);
-    }
-
-    public function admin_update_category(WP_REST_Request $request): WP_REST_Response {
-        $id = (int) $request->get_param('id');
-        $body = (array) $request->get_json_params();
-        $res = wp_update_term($id, 'product_cat', [
-            'name'        => sanitize_text_field((string) ($body['name'] ?? '')),
-            'description' => sanitize_textarea_field((string) ($body['description'] ?? '')),
-        ]);
-        if (is_wp_error($res)) {
-            return $this->fail('category_update_failed', $res->get_error_message(), 400);
-        }
-        $this->save_category_meta($id, $body);
-        Ayuntra_Security::log_activity('update', 'category', (string) $id, "Updated category #{$id}");
-        return $this->ok(['id' => $id, 'updated' => true]);
-    }
-
-    private function save_category_meta(int $term_id, array $body): void {
-        if (array_key_exists('image_url', $body)) {
-            update_term_meta($term_id, '_ayuntra_cat_image_url', esc_url_raw((string) $body['image_url']));
-        }
-        if (array_key_exists('icon', $body)) {
-            update_term_meta($term_id, '_ayuntra_cat_icon', sanitize_text_field((string) $body['icon']));
-        }
-        if (array_key_exists('show_in_menu', $body)) {
-            update_term_meta($term_id, '_ayuntra_show_in_menu', !empty($body['show_in_menu']) ? '1' : '0');
-        }
-        if (array_key_exists('sort_order', $body)) {
-            update_term_meta($term_id, 'order', (int) $body['sort_order']);
-        }
-    }
-
-    public function admin_delete_category(WP_REST_Request $request): WP_REST_Response {
-        global $wpdb;
-        $id = (int) $request->get_param('id');
-        $term = get_term($id, 'product_cat');
-        if (!$term || is_wp_error($term)) {
-            return $this->fail('category_not_found', 'Category not found.', 404);
-        }
-        $force = $request->get_param('force') === 'true' || $request->get_param('force') === '1' || $request->get_param('force') === true;
-        if ((int) $term->count > 0 && !$force) {
-            return $this->fail(
-                'dependency_conflict',
-                "Cannot delete category with {$term->count} assigned products. Confirm to force delete and unassign.",
-                409
-            );
-        }
-        $wpdb->query($wpdb->prepare(
-            "DELETE FROM {$wpdb->prefix}ayuntra_cms_items WHERE item_type = 'nav_item' AND (body = %s OR body = %s)",
-            "/category/{$term->slug}",
-            "/category/{$term->slug}/"
-        ));
-        wp_delete_term($id, 'product_cat');
-        Ayuntra_Security::log_activity('hard_delete', 'category', (string) $id, "Deleted category #{$id} ({$term->slug})");
-        return $this->ok(['id' => $id, 'deleted' => true]);
     }
 
     private function hydrate_product(WC_Product $product, array $body): void {
@@ -655,11 +548,6 @@ final class Ayuntra_Catalog_API extends Ayuntra_REST_Controller {
             }
         }
 
-        $cats = [];
-        foreach (wp_get_post_terms($product->get_id(), 'product_cat') as $t) {
-            $cats[] = ['id' => (int) $t->term_id, 'name' => $t->name, 'slug' => $t->slug];
-        }
-
         $data = [
             'id'                => $product->get_id(),
             'name'              => $product->get_name(),
@@ -673,10 +561,10 @@ final class Ayuntra_Catalog_API extends Ayuntra_REST_Controller {
             'in_stock'          => $product->is_in_stock(),
             'featured'          => $product->is_featured(),
             'status'            => $product->get_status(),
+            'deleted_at'        => $product->get_status() === 'trash' ? current_time('c') : null,
             'rating'            => (float) $product->get_average_rating(),
             'review_count'      => (int) $product->get_review_count(),
             'images'            => $images,
-            'categories'        => $cats,
             'variants'          => $variants,
             'addons'            => json_decode((string) ($product->get_meta('_ayuntra_addons') ?: '[]'), true) ?: [],
             'tax_rate_percent'  => (float) ($product->get_meta('_ayuntra_tax_rate_percent') ?: 18),
@@ -695,6 +583,14 @@ final class Ayuntra_Catalog_API extends Ayuntra_REST_Controller {
             $data['faqs']             = json_decode((string) ($product->get_meta('_ayuntra_faqs') ?: '[]'), true) ?: [];
             $data['detail_sections']  = json_decode((string) ($product->get_meta('_ayuntra_detail_sections') ?: '[]'), true) ?: [];
             $data['reviews']          = $this->get_product_reviews_array($product->get_id());
+            if (function_exists('wc_get_products')) {
+                $rel_prods = wc_get_products([
+                    'status'  => 'publish',
+                    'limit'   => 4,
+                    'exclude' => [$product->get_id()],
+                ]);
+                $data['related'] = array_map(fn($rp) => $this->serialize_product($rp, false), $rel_prods);
+            }
         }
 
         return $data;

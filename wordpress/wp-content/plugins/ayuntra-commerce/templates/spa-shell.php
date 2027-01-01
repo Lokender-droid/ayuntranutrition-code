@@ -29,15 +29,17 @@ $bootstrap = [
         'name'         => $current_user->display_name,
         'email'        => $current_user->user_email,
         'role'         => Ayuntra_Roles::get_primary_role_slug($current_user),
+        'role_name'    => Ayuntra_Roles::get_role_display_name(Ayuntra_Roles::get_primary_role_slug($current_user)),
         'capabilities' => Ayuntra_Roles::get_user_ayuntra_caps($current_user->ID),
     ] : null,
 ];
+$favicon_url = !empty($settings['favicon_url']) ? (string) $settings['favicon_url'] : (AYUNTRA_COMMERCE_URL . 'public/favicon.svg');
 ?><!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link rel="icon" type="image/svg+xml" href="<?php echo esc_url(AYUNTRA_COMMERCE_URL . 'public/favicon.svg'); ?>" />
+  <link rel="icon" href="<?php echo esc_url($favicon_url); ?>" />
   <title><?php echo esc_html($seo['title']); ?></title>
   <meta name="description" content="<?php echo esc_attr($seo['desc']); ?>" />
   <link rel="canonical" href="<?php echo esc_url($seo['canonical']); ?>" />

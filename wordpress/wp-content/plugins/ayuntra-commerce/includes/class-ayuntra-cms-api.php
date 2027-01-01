@@ -299,6 +299,35 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
                 'permission_callback' => fn() => $this->require_capability('ayuntra_manage_settings'),
             ],
         ]);
+        register_rest_route($this->namespace, '/admin/capabilities', [
+            'methods'             => WP_REST_Server::READABLE,
+            'callback'            => [$this, 'admin_list_capabilities'],
+            'permission_callback' => fn() => $this->require_capability('ayuntra_manage_users'),
+        ]);
+        register_rest_route($this->namespace, '/admin/roles', [
+            [
+                'methods'             => WP_REST_Server::READABLE,
+                'callback'            => [$this, 'admin_list_roles'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_users'),
+            ],
+            [
+                'methods'             => WP_REST_Server::CREATABLE,
+                'callback'            => [$this, 'admin_create_role'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_users'),
+            ],
+        ]);
+        register_rest_route($this->namespace, '/admin/roles/(?P<slug>[a-z0-9_]+)', [
+            [
+                'methods'             => WP_REST_Server::EDITABLE,
+                'callback'            => [$this, 'admin_update_role'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_users'),
+            ],
+            [
+                'methods'             => WP_REST_Server::DELETABLE,
+                'callback'            => [$this, 'admin_delete_role'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_users'),
+            ],
+        ]);
         register_rest_route($this->namespace, '/admin/users', [
             [
                 'methods'             => WP_REST_Server::READABLE,
@@ -310,6 +339,23 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
                 'callback'            => [$this, 'admin_create_user'],
                 'permission_callback' => fn() => $this->require_capability('ayuntra_manage_users'),
             ],
+        ]);
+        register_rest_route($this->namespace, '/admin/users/(?P<id>\d+)', [
+            [
+                'methods'             => WP_REST_Server::EDITABLE,
+                'callback'            => [$this, 'admin_update_user'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_users'),
+            ],
+            [
+                'methods'             => WP_REST_Server::DELETABLE,
+                'callback'            => [$this, 'admin_delete_user'],
+                'permission_callback' => fn() => $this->require_capability('ayuntra_manage_users'),
+            ],
+        ]);
+        register_rest_route($this->namespace, '/admin/import-seed', [
+            'methods'             => WP_REST_Server::CREATABLE,
+            'callback'            => [$this, 'admin_import_seed'],
+            'permission_callback' => fn() => $this->require_capability('ayuntra_manage_settings'),
         ]);
         register_rest_route($this->namespace, '/admin/activity-logs', [
             'methods'             => WP_REST_Server::READABLE,
@@ -356,11 +402,14 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
         unset($settings['razorpay_key_secret']);
 
         $sections = $wpdb->get_results(
-            "SELECT * FROM {$wpdb->prefix}ayuntra_homepage_sections WHERE is_enabled = 1 AND deleted_at IS NULL AND published_snapshot_json IS NOT NULL ORDER BY sort_order ASC",
+            "SELECT * FROM {$wpdb->prefix}ayuntra_homepage_sections WHERE is_enabled = 1 AND deleted_at IS NULL AND published_snapshot_json IS NOT NULL AND section_key != 'category_grid' ORDER BY sort_order ASC",
             ARRAY_A
         );
 
         foreach ($sections as &$sec) {
+            $sec['id'] = (int) $sec['id'];
+            $sec['sort_order'] = (int) $sec['sort_order'];
+            $sec['is_enabled'] = (bool) $sec['is_enabled'];
             $sec['content'] = json_decode((string) $sec['published_snapshot_json'], true) ?: [];
             $sec['responsive'] = json_decode((string) $sec['responsive_json'], true) ?: [];
             unset($sec['published_snapshot_json'], $sec['content_json'], $sec['responsive_json']);
@@ -515,7 +564,10 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
         wp_update_user(['ID' => $user_id, 'display_name' => $name ?: $email, 'role' => 'customer']);
         wp_set_auth_cookie($user_id, true);
 
-        return $this->ok($this->serialize_user(get_userdata($user_id)), [], 201);
+        return $this->ok([
+            'user'  => $this->serialize_user(get_userdata($user_id)),
+            'nonce' => wp_create_nonce('wp_rest'),
+        ], [], 201);
     }
 
     public function login_user(WP_REST_Request $request): WP_REST_Response {
@@ -845,7 +897,7 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
             'slug'       => sanitize_title((string) ($body['slug'] ?? $body['title'] ?? '')),
             'title'      => sanitize_text_field((string) ($body['title'] ?? '')),
             'subtitle'   => sanitize_text_field((string) ($body['subtitle'] ?? '')),
-            'body'       => Ayuntra_Security::sanitize_rich_html((string) ($body['body'] ?? '')),
+            'body'       => Ayuntra_Security::sanitize_rich_html((string) ($body['body'] ?? $body['url'] ?? '')),
             'media_url'  => esc_url_raw((string) ($body['media_url'] ?? '')),
             'meta_json'  => wp_json_encode(Ayuntra_Security::sanitize_recursive((array) ($body['meta'] ?? []))),
             'sort_order' => (int) ($body['sort_order'] ?? 0),
@@ -866,7 +918,7 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
         $data = [
             'title'      => sanitize_text_field((string) ($body['title'] ?? '')),
             'subtitle'   => sanitize_text_field((string) ($body['subtitle'] ?? '')),
-            'body'       => Ayuntra_Security::sanitize_rich_html((string) ($body['body'] ?? '')),
+            'body'       => Ayuntra_Security::sanitize_rich_html((string) ($body['body'] ?? $body['url'] ?? '')),
             'media_url'  => esc_url_raw((string) ($body['media_url'] ?? '')),
             'meta_json'  => wp_json_encode(Ayuntra_Security::sanitize_recursive((array) ($body['meta'] ?? []))),
             'sort_order' => (int) ($body['sort_order'] ?? 0),
@@ -1152,34 +1204,59 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
         return $this->ok($out);
     }
 
-    public function admin_export_entity(WP_REST_Request $request): WP_REST_Response {
+    public function admin_export_entity(WP_REST_Request $request): void {
         $entity = sanitize_key((string) $request->get_param('entity'));
         $rows = [];
         if ($entity === 'customers') {
-            $rows = $this->admin_list_customers()->get_data()['data'] ?? [];
-        } elseif ($entity === 'orders' && function_exists('wc_get_orders')) {
-            foreach (wc_get_orders(['limit' => 250]) as $o) {
+            foreach (get_users(['role' => 'customer', 'number' => 500]) as $u) {
                 $rows[] = [
-                    'id'           => $o->get_id(),
-                    'order_number' => $o->get_order_number(),
-                    'status'       => $o->get_status(),
-                    'grand_total'  => (float) $o->get_total(),
-                    'email'        => $o->get_billing_email(),
-                    'created_at'   => $o->get_date_created()?->date('c'),
+                    'id'         => $u->ID,
+                    'name'       => $u->display_name,
+                    'email'      => $u->user_email,
+                    'phone'      => (string) get_user_meta($u->ID, 'billing_phone', true),
+                    'created_at' => $u->user_registered,
+                ];
+            }
+        } elseif ($entity === 'orders' && function_exists('wc_get_orders')) {
+            foreach (wc_get_orders(['limit' => 500]) as $o) {
+                $rows[] = [
+                    'id'             => $o->get_id(),
+                    'order_number'   => $o->get_order_number(),
+                    'status'         => $o->get_status(),
+                    'payment_method' => $o->get_payment_method(),
+                    'payment_status' => $o->is_paid() ? 'paid' : ((string) $o->get_meta('_ayuntra_payment_status') ?: 'pending'),
+                    'grand_total'    => (float) $o->get_total(),
+                    'email'          => $o->get_billing_email(),
+                    'created_at'     => $o->get_date_created()?->date('c'),
                 ];
             }
         } elseif ($entity === 'products' && function_exists('wc_get_products')) {
-            foreach (wc_get_products(['limit' => 250]) as $p) {
+            foreach (wc_get_products(['limit' => 500]) as $p) {
                 $rows[] = [
                     'id'             => $p->get_id(),
                     'name'           => $p->get_name(),
                     'sku'            => $p->get_sku(),
-                    'price'          => (float) $p->get_price(),
+                    'regular_price'  => (float) $p->get_regular_price(),
+                    'sale_price'     => $p->get_sale_price() !== '' ? (float) $p->get_sale_price() : '',
                     'stock_quantity' => (int) ($p->get_stock_quantity() ?? 0),
+                    'status'         => $p->get_status(),
                 ];
             }
         }
-        return $this->ok(['entity' => $entity, 'count' => count($rows), 'rows' => $rows]);
+
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="ayuntra-' . $entity . '.csv"');
+        $out = fopen('php://output', 'w');
+        if (!empty($rows)) {
+            fputcsv($out, array_keys($rows[0]));
+            foreach ($rows as $r) {
+                fputcsv($out, array_values($r));
+            }
+        } else {
+            fputcsv($out, ['id']);
+        }
+        fclose($out);
+        exit;
     }
 
     public function admin_list_media(): WP_REST_Response {
@@ -1281,11 +1358,7 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
             "SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE meta_key = '_ayuntra_image_urls' AND meta_value LIKE %s",
             $like
         ));
-        $in_cats = (int) $wpdb->get_var($wpdb->prepare(
-            "SELECT COUNT(*) FROM {$wpdb->termmeta} WHERE meta_key = '_ayuntra_cat_image_url' AND meta_value LIKE %s",
-            $like
-        ));
-        if ($in_sections > 0 || $in_cms > 0 || $in_products > 0 || $in_cats > 0) {
+        if ($in_sections > 0 || $in_cms > 0 || $in_products > 0) {
             return $this->fail('dependency_conflict', 'Media asset is currently referenced by active storefront content.', 409);
         }
         if ($asset['wp_attachment_id']) {
@@ -1389,29 +1462,242 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
         return $this->admin_get_settings();
     }
 
+    public function admin_list_capabilities(): WP_REST_Response {
+        return $this->ok(Ayuntra_Roles::get_capability_catalog());
+    }
+
+    public function admin_list_roles(): WP_REST_Response {
+        Ayuntra_Roles::ensure_system_roles();
+        return $this->ok(Ayuntra_Roles::list_roles_with_counts());
+    }
+
+    public function admin_create_role(WP_REST_Request $request): WP_REST_Response {
+        global $wpdb;
+        $body = (array) $request->get_json_params();
+        $name = sanitize_text_field((string) ($body['name'] ?? ''));
+        if (mb_strlen($name) < 2) {
+            return $this->fail('validation_error', 'Role name must be at least 2 characters.', 422);
+        }
+        $raw_slug = strtolower((string) ($body['slug'] ?? $name));
+        $slug = trim((string) preg_replace('/[^a-z0-9]+/', '_', $raw_slug), '_');
+        if ($slug === '' || strlen($slug) < 2) {
+            return $this->fail('validation_error', 'Invalid role key.', 422);
+        }
+        if (Ayuntra_Roles::get_role_record($slug) !== null) {
+            return $this->fail('role_exists', "Role '{$slug}' already exists.", 409);
+        }
+        $requested_caps = is_array($body['capabilities'] ?? null) ? $body['capabilities'] : [];
+        $caps = array_values(array_unique(array_filter(
+            array_map('strval', $requested_caps),
+            fn(string $c) => in_array($c, Ayuntra_Roles::ALL_CAPS, true)
+        )));
+        if (!empty($caps) && !in_array('ayuntra_access_admin', $caps, true)) {
+            array_unshift($caps, 'ayuntra_access_admin');
+        }
+        $desc = sanitize_text_field((string) ($body['description'] ?? ''));
+        $now = current_time('mysql');
+        $wpdb->insert(Ayuntra_Roles::table_name(), [
+            'slug'              => $slug,
+            'name'              => $name,
+            'description'       => $desc,
+            'capabilities_json' => wp_json_encode($caps),
+            'is_system'         => 0,
+            'created_at'        => $now,
+            'updated_at'        => $now,
+        ]);
+        Ayuntra_Roles::sync_wp_roles_from_db();
+        Ayuntra_Security::log_activity('create', 'role', $slug, "Created custom role {$name} ({$slug})");
+        return $this->ok([
+            'slug'         => $slug,
+            'name'         => $name,
+            'description'  => $desc,
+            'capabilities' => $caps,
+            'is_system'    => false,
+            'user_count'   => 0,
+            'created_at'   => $now,
+            'updated_at'   => $now,
+        ], [], 201);
+    }
+
+    public function admin_update_role(WP_REST_Request $request): WP_REST_Response {
+        global $wpdb;
+        $slug = sanitize_key((string) $request->get_param('slug'));
+        $existing = Ayuntra_Roles::get_role_record($slug);
+        if ($existing === null) {
+            return $this->fail('role_not_found', 'Role not found.', 404);
+        }
+        $body = (array) $request->get_json_params();
+        $next_name = isset($body['name']) ? sanitize_text_field((string) $body['name']) : $existing['name'];
+        if (mb_strlen($next_name) < 2) {
+            return $this->fail('validation_error', 'Role name must be at least 2 characters.', 422);
+        }
+        $next_desc = array_key_exists('description', $body) ? sanitize_text_field((string) $body['description']) : $existing['description'];
+        $next_caps = $existing['capabilities'];
+
+        if (isset($body['capabilities']) && is_array($body['capabilities'])) {
+            if ($slug === 'ayuntra_super_admin') {
+                return $this->fail('protected_role', 'Super Admin retains all platform permissions.', 400);
+            }
+            $next_caps = array_values(array_unique(array_filter(
+                array_map('strval', $body['capabilities']),
+                fn(string $c) => in_array($c, Ayuntra_Roles::ALL_CAPS, true)
+            )));
+            if ($slug !== 'customer' && !empty($next_caps) && !in_array('ayuntra_access_admin', $next_caps, true)) {
+                array_unshift($next_caps, 'ayuntra_access_admin');
+            }
+            if ($slug === 'customer') {
+                $next_caps = [];
+            }
+        }
+        $now = current_time('mysql');
+        $wpdb->update(Ayuntra_Roles::table_name(), [
+            'name'              => $next_name,
+            'description'       => $next_desc,
+            'capabilities_json' => wp_json_encode($next_caps),
+            'updated_at'        => $now,
+        ], ['slug' => $slug]);
+        Ayuntra_Roles::sync_wp_roles_from_db();
+        Ayuntra_Security::log_activity('update', 'role', $slug, "Updated role {$next_name} ({$slug})");
+
+        $all = Ayuntra_Roles::list_roles_with_counts();
+        foreach ($all as $r) {
+            if ($r['slug'] === $slug) {
+                return $this->ok($r);
+            }
+        }
+        return $this->ok(Ayuntra_Roles::get_role_record($slug));
+    }
+
+    public function admin_delete_role(WP_REST_Request $request): WP_REST_Response {
+        global $wpdb;
+        $slug = sanitize_key((string) $request->get_param('slug'));
+        $existing = Ayuntra_Roles::get_role_record($slug);
+        if ($existing === null) {
+            return $this->fail('role_not_found', 'Role not found.', 404);
+        }
+        if ($existing['is_system']) {
+            return $this->fail('protected_role', 'System roles (Super Admin, Customer) cannot be deleted.', 400);
+        }
+        $counts = count_users();
+        $assigned = (int) ($counts['avail_roles'][$slug] ?? 0);
+        if ($assigned > 0) {
+            return $this->fail('role_in_use', "Cannot delete role '{$existing['name']}' because {$assigned} user(s) are assigned to it. Reassign them first.", 409);
+        }
+        remove_role($slug);
+        $wpdb->delete(Ayuntra_Roles::table_name(), ['slug' => $slug]);
+        Ayuntra_Security::log_activity('delete', 'role', $slug, "Deleted custom role {$existing['name']} ({$slug})");
+        return $this->ok(['slug' => $slug, 'deleted' => true]);
+    }
+
     public function admin_list_users(): WP_REST_Response {
-        $users = get_users(['number' => 100]);
+        $users = get_users(['number' => 200, 'orderby' => 'ID', 'order' => 'DESC']);
         return $this->ok(array_map([$this, 'serialize_user'], $users));
     }
 
     public function admin_create_user(WP_REST_Request $request): WP_REST_Response {
         $body  = (array) $request->get_json_params();
+        $name  = sanitize_text_field((string) ($body['name'] ?? ''));
         $email = sanitize_email((string) ($body['email'] ?? ''));
-        $role  = sanitize_key((string) ($body['role'] ?? 'ayuntra_customer_support'));
-        $pass  = (string) ($body['password'] ?? wp_generate_password(16));
+        $phone = sanitize_text_field((string) ($body['phone'] ?? ''));
+        $role  = sanitize_key((string) ($body['role'] ?? 'customer'));
+        $pass  = (string) ($body['password'] ?? '');
 
-        $allowed_roles = array_keys(Ayuntra_Roles::get_role_matrix());
-        if (!in_array($role, $allowed_roles, true)) {
-            return $this->fail('invalid_role', 'Unsupported admin role.', 422);
+        if (mb_strlen($name) < 2) {
+            return $this->fail('validation_error', 'Full name is required.', 422);
+        }
+        if (!is_email($email)) {
+            return $this->fail('validation_error', 'Valid email address is required.', 422);
+        }
+        if (strlen($pass) < 8) {
+            return $this->fail('validation_error', 'Password must be at least 8 characters.', 422);
+        }
+        if (Ayuntra_Roles::get_role_record($role) === null) {
+            return $this->fail('invalid_role', 'Selected role does not exist. Create the role first.', 422);
+        }
+        if (email_exists($email)) {
+            return $this->fail('email_exists', 'Email already exists.', 409);
         }
 
+        Ayuntra_Roles::sync_wp_roles_from_db();
         $uid = wp_create_user($email, $pass, $email);
         if (is_wp_error($uid)) {
             return $this->fail('user_create_failed', $uid->get_error_message(), 400);
         }
-        wp_update_user(['ID' => $uid, 'display_name' => sanitize_text_field((string) ($body['name'] ?? $email)), 'role' => $role]);
-        Ayuntra_Security::log_activity('create', 'admin_user', (string) $uid, "Provisioned {$role} user {$email}");
+        wp_update_user(['ID' => $uid, 'display_name' => $name, 'role' => $role]);
+        if ($phone !== '') {
+            update_user_meta($uid, 'billing_phone', $phone);
+        }
+        Ayuntra_Security::log_activity('create', 'admin_user', (string) $uid, "Created user {$email} with role {$role}");
         return $this->ok($this->serialize_user(get_userdata($uid)), [], 201);
+    }
+
+    public function admin_update_user(WP_REST_Request $request): WP_REST_Response {
+        $target_id = (int) $request->get_param('id');
+        $user = get_userdata($target_id);
+        if (!$user) {
+            return $this->fail('user_not_found', 'User not found.', 404);
+        }
+        $body = (array) $request->get_json_params();
+        $next_name = isset($body['name']) ? sanitize_text_field((string) $body['name']) : $user->display_name;
+        $next_phone = array_key_exists('phone', $body) ? sanitize_text_field((string) $body['phone']) : (string) get_user_meta($target_id, 'billing_phone', true);
+        $current_role = Ayuntra_Roles::get_primary_role_slug($user);
+        $next_role = isset($body['role']) ? sanitize_key((string) $body['role']) : $current_role;
+
+        if (mb_strlen($next_name) < 2) {
+            return $this->fail('validation_error', 'Full name must be at least 2 characters.', 422);
+        }
+        if (Ayuntra_Roles::get_role_record($next_role) === null) {
+            return $this->fail('invalid_role', 'Selected role does not exist.', 422);
+        }
+        if ($current_role === 'ayuntra_super_admin' && $next_role !== 'ayuntra_super_admin' && Ayuntra_Roles::count_super_admins() <= 1) {
+            return $this->fail('last_super_admin', 'Cannot demote the last remaining Super Admin.', 409);
+        }
+
+        Ayuntra_Roles::sync_wp_roles_from_db();
+        $update = ['ID' => $target_id, 'display_name' => $next_name];
+        if (!empty($body['password'])) {
+            $pw = (string) $body['password'];
+            if (strlen($pw) < 8) {
+                return $this->fail('validation_error', 'New password must be at least 8 characters.', 422);
+            }
+            $update['user_pass'] = $pw;
+        }
+        wp_update_user($update);
+        $user_obj = new WP_User($target_id);
+        $user_obj->set_role($next_role === 'ayuntra_super_admin' && in_array('administrator', $user->roles, true) ? 'administrator' : $next_role);
+        update_user_meta($target_id, 'billing_phone', $next_phone);
+
+        Ayuntra_Security::log_activity('update', 'admin_user', (string) $target_id, "Updated user {$user->user_email} (role: {$next_role})");
+        return $this->ok($this->serialize_user(get_userdata($target_id)));
+    }
+
+    public function admin_delete_user(WP_REST_Request $request): WP_REST_Response {
+        $target_id = (int) $request->get_param('id');
+        if ($target_id === get_current_user_id()) {
+            return $this->fail('cannot_delete_self', 'You cannot delete your own currently logged-in account.', 400);
+        }
+        $user = get_userdata($target_id);
+        if (!$user) {
+            return $this->fail('user_not_found', 'User not found.', 404);
+        }
+        $role = Ayuntra_Roles::get_primary_role_slug($user);
+        if ($role === 'ayuntra_super_admin' && Ayuntra_Roles::count_super_admins() <= 1) {
+            return $this->fail('last_super_admin', 'Cannot delete the last remaining Super Admin.', 409);
+        }
+        require_once ABSPATH . 'wp-admin/includes/user.php';
+        global $wpdb;
+        $wpdb->delete("{$wpdb->prefix}ayuntra_wishlist", ['user_id' => $target_id]);
+        $email = $user->user_email;
+        wp_delete_user($target_id, get_current_user_id());
+        Ayuntra_Security::log_activity('delete', 'admin_user', (string) $target_id, "Deleted user {$email}");
+        return $this->ok(['id' => $target_id, 'deleted' => true]);
+    }
+
+    public function admin_import_seed(WP_REST_Request $request): WP_REST_Response {
+        $body = (array) $request->get_json_params();
+        $force = !empty($body['force']);
+        $res = Ayuntra_Importer::import_bundled_seed($force);
+        return $this->ok($res);
     }
 
     public function admin_activity_logs(WP_REST_Request $request): WP_REST_Response {
@@ -1427,18 +1713,21 @@ final class Ayuntra_CMS_API extends Ayuntra_REST_Controller {
     }
 
     private function serialize_user(WP_User $user): array {
+        $role_slug = Ayuntra_Roles::get_primary_role_slug($user);
         return [
             'id'           => $user->ID,
             'name'         => $user->display_name,
             'email'        => $user->user_email,
             'phone'        => (string) get_user_meta($user->ID, 'billing_phone', true),
+            'created_at'   => $user->user_registered,
             'address'      => [
                 'address_1' => (string) get_user_meta($user->ID, 'billing_address_1', true),
                 'city'      => (string) get_user_meta($user->ID, 'billing_city', true),
                 'state'     => (string) get_user_meta($user->ID, 'billing_state', true),
                 'postcode'  => (string) get_user_meta($user->ID, 'billing_postcode', true),
             ],
-            'role'         => Ayuntra_Roles::get_primary_role_slug($user),
+            'role'         => $role_slug,
+            'role_name'    => Ayuntra_Roles::get_role_display_name($role_slug),
             'capabilities' => Ayuntra_Roles::get_user_ayuntra_caps($user->ID),
         ];
     }

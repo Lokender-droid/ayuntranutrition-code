@@ -26,6 +26,7 @@ define('AYUNTRA_COMMERCE_URL', plugin_dir_url(__FILE__));
 
 require_once AYUNTRA_COMMERCE_PATH . 'includes/class-ayuntra-roles.php';
 require_once AYUNTRA_COMMERCE_PATH . 'includes/class-ayuntra-security.php';
+require_once AYUNTRA_COMMERCE_PATH . 'includes/class-ayuntra-importer.php';
 require_once AYUNTRA_COMMERCE_PATH . 'includes/class-ayuntra-activator.php';
 require_once AYUNTRA_COMMERCE_PATH . 'includes/class-ayuntra-rest-controller.php';
 require_once AYUNTRA_COMMERCE_PATH . 'includes/class-ayuntra-catalog-api.php';
@@ -96,6 +97,7 @@ final class Ayuntra_Commerce {
             '^shipping-policy/?$',
             '^refund-policy/?$',
             '^cancellation-policy/?$',
+            '^policies/([^/]+)/?$',
             '^admin(/.*)?$',
         ];
 

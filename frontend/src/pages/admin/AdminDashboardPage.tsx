@@ -28,8 +28,13 @@ export const AdminDashboardPage: React.FC = () => {
   });
 
   const downloadCsv = async (entity: 'products' | 'orders' | 'customers') => {
-    const res = await fetch(`/wp-json/ayuntra/v1/admin/export/${entity}`, {
-      headers: { Authorization: `Bearer ${getAuthToken() || ''}` },
+    const restBase = window.__AYUNTRA_BOOTSTRAP__?.restUrl?.replace(/\/$/, '') || '/wp-json/ayuntra/v1';
+    const headers: Record<string, string> = {};
+    const token = getAuthToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (window.__AYUNTRA_BOOTSTRAP__?.nonce) headers['X-WP-Nonce'] = window.__AYUNTRA_BOOTSTRAP__.nonce;
+    const res = await fetch(`${restBase}/admin/export/${entity}`, {
+      headers,
       credentials: 'include',
     });
     const text = await res.text();

@@ -320,7 +320,7 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
             if ($item_id && !empty($line['addons']) && ($line['addons_total'] ?? 0) > 0) {
                 $item = $order->get_item($item_id);
                 if ($item) {
-                    $addon_names = implode(', ', array_map(fn($a) => $a['name'], $line['addons']));
+                    $addon_names = implode(', ', array_map(fn($a) => $a['title'] ?? $a['name'] ?? '', $line['addons']));
                     $item->add_meta_data('Add-ons', $addon_names);
                     $item->set_subtotal((float) $line['line_total']);
                     $item->set_total((float) $line['line_total']);
@@ -893,7 +893,7 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
                     $unit_addon_price += $ad_price;
                     $chosen_addons[] = [
                         'id'    => (string) ($ad['id'] ?? ''),
-                        'name'  => (string) ($ad['name'] ?? ''),
+                        'title' => (string) ($ad['title'] ?? $ad['name'] ?? ''),
                         'price' => $ad_price,
                     ];
                 }
@@ -1030,17 +1030,25 @@ final class Ayuntra_Cart_Checkout_API extends Ayuntra_REST_Controller {
         $history = $wpdb->get_results($wpdb->prepare($sql, $order->get_id()), ARRAY_A);
         $items = [];
         foreach ($order->get_items() as $item) {
+            $qty = max(1, (int) $item->get_quantity());
+            $total = (float) $item->get_total();
             $items[] = [
-                'name'     => $item->get_name(),
-                'quantity' => $item->get_quantity(),
-                'total'    => (float) $item->get_total(),
+                'name'       => $item->get_name(),
+                'quantity'   => $qty,
+                'price'      => round($total / $qty, 2),
+                'line_total' => $total,
+                'total'      => $total,
             ];
         }
+        $pay_status = $order->is_paid()
+            ? 'paid'
+            : ((string) $order->get_meta('_ayuntra_payment_status') ?: ($order->get_payment_method() === 'cod' ? 'cod_pending' : 'awaiting_payment'));
         return [
             'id'              => $order->get_id(),
             'order_number'    => $order->get_order_number(),
             'status'          => $order->get_status(),
             'payment_method'  => $order->get_payment_method(),
+            'payment_status'  => $pay_status,
             'subtotal'        => (float) $order->get_subtotal(),
             'discount_total'  => (float) $order->get_meta('_ayuntra_discount_amount'),
             'tax_total'       => (float) $order->get_meta('_ayuntra_tax_amount'),

@@ -21,6 +21,8 @@ if (get_option('ayuntra_delete_data_on_uninstall', false)) {
         "{$wpdb->prefix}ayuntra_order_status_history",
         "{$wpdb->prefix}ayuntra_activity_logs",
         "{$wpdb->prefix}ayuntra_media_assets",
+        "{$wpdb->prefix}ayuntra_stock_alerts",
+        "{$wpdb->prefix}ayuntra_roles",
     ];
     foreach ($tables as $table) {
         $wpdb->query("DROP TABLE IF EXISTS {$table}");
