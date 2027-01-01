@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: ayuntra-nutrition-api
+    runtime: docker
+    rootDir: dev-api
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: AYUNTRA_DB_PATH
+        value: /data/ayuntra-dev.sqlite
+      - key: AYUNTRA_UPLOADS_DIR
+        value: /data/uploads
+      - key: AYUNTRA_ALLOWED_ORIGINS
+        value: https://ayuntra-nutrition.vercel.app
+      - key: AYUNTRA_BOOTSTRAP_ADMIN_PASSWORD
+        generateValue: true
+    # NOTE: Attach a Persistent Disk at /data on a Starter plan to preserve SQLite DB + uploads across restarts.

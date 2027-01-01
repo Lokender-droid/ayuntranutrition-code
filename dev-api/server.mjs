@@ -25,15 +25,16 @@ import {
 } from './security.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const UPLOADS_DIR = path.join(__dirname, 'uploads');
+const UPLOADS_DIR = process.env.AYUNTRA_UPLOADS_DIR || path.join(__dirname, 'uploads');
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 initDatabase();
 
-const PORT = Number(process.env.AYUNTRA_API_PORT || 4100);
+const PORT = Number(process.env.PORT || process.env.AYUNTRA_API_PORT || 4100);
+const HOST = process.env.HOST || '0.0.0.0';
 const IS_PROD = process.env.NODE_ENV === 'production';
 const ALLOWED_ORIGINS = new Set(
-  (process.env.AYUNTRA_ALLOWED_ORIGINS || 'http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:4100,http://localhost:4100')
+  (process.env.AYUNTRA_ALLOWED_ORIGINS || 'http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:4100,http://localhost:4100,https://ayuntra-nutrition.vercel.app')
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean),
@@ -43,7 +44,7 @@ const SESSION_COOKIE = 'ayuntra_session';
 function getCorsOrigin(req) {
   const origin = req?.headers?.origin;
   if (origin && ALLOWED_ORIGINS.has(origin)) return origin;
-  return 'http://127.0.0.1:5173';
+  return IS_PROD ? 'https://ayuntra-nutrition.vercel.app' : 'http://127.0.0.1:5173';
 }
 
 function securityHeaders(req) {
@@ -554,6 +555,11 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
   const pathname = url.pathname;
   const ip = req.socket.remoteAddress || '127.0.0.1';
+
+  // Cloud health check
+  if (pathname === '/health' || pathname === '/') {
+    return ok(res, { status: 'ok', service: 'ayuntra-api' });
+  }
 
   // Serve uploaded local files
   if (pathname.startsWith('/uploads/')) {
@@ -2224,7 +2230,8 @@ const server = http.createServer(async (req, res) => {
         return fail(res, 'invalid_upload', 'Invalid storage path.', 422);
       }
       fs.writeFileSync(targetPath, buf);
-      const fileUrl = `http://127.0.0.1:${PORT}/uploads/${storedName}`;
+      const uploadBase = (process.env.AYUNTRA_PUBLIC_UPLOAD_BASE || '').replace(/\/$/, '');
+      const fileUrl = uploadBase ? `${uploadBase}/uploads/${storedName}` : `/uploads/${storedName}`;
       const info = db
         .prepare('INSERT INTO media_assets (file_name, url, mime_type, file_size, alt_text, uploaded_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
         .run(check.fileName, fileUrl, check.mime, buf.length, sanitizeText(body.alt_text || check.fileName), user.id, new Date().toISOString());
@@ -2579,6 +2586,6 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`Ayuntra dev-api listening on http://127.0.0.1:${PORT}/wp-json/ayuntra/v1`);
+server.listen(PORT, HOST, () => {
+  console.log(`Ayuntra dev-api listening on http://${HOST}:${PORT}/wp-json/ayuntra/v1`);
 });
